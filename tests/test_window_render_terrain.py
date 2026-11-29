@@ -60,7 +60,7 @@ def test_draw_urban_outlines_clips_two_point_outline_out_of_view() -> None:
     assert painter.polylines == []
 
 
-def test_draw_urban_outlines_uses_fixed_alpha_and_near_underlay(monkeypatch) -> None:
+def test_draw_urban_outlines_draws_single_foreground_line(monkeypatch) -> None:
     monkeypatch.setattr(
         render_terrain_module,
         "altaz_to_normalized_xy",
@@ -126,17 +126,9 @@ def test_draw_urban_outlines_uses_fixed_alpha_and_near_underlay(monkeypatch) -> 
         normalized_to_screen_xy_func=lambda nx, ny, _geometry: (float(nx), float(ny)),
     )
 
-    assert painter.alpha_values == [3, 2, 1, 51, 3, 2, 1, 51]
-    assert [round(width, 1) for width in painter.width_values] == [
-        9.2,
-        7.2,
-        4.4,
-        2.3,
-        2.4,
-        2.0,
-        2.0,
-        1.3,
-    ]
+    # Only the foreground line is drawn; there are no glow underlays.
+    assert painter.alpha_values == [51, 51]
+    assert [round(width, 1) for width in painter.width_values] == [2.3, 1.3]
 
 
 def test_draw_urban_outlines_can_remove_fill_without_removing_outline(monkeypatch) -> None:
@@ -267,12 +259,7 @@ def test_draw_urban_outlines_allows_sub_unit_width_scale(monkeypatch) -> None:
         normalized_to_screen_xy_func=lambda nx, ny, _geometry: (float(nx), float(ny)),
     )
 
-    assert [round(width, 2) for width in painter.width_values[:4]] == [
-        4.6,
-        3.6,
-        2.2,
-        1.14,
-    ]
+    assert [round(width, 2) for width in painter.width_values] == [1.14]
 
 
 def test_draw_urban_outlines_scales_alpha_for_subpixel_widths(monkeypatch) -> None:
@@ -337,81 +324,8 @@ def test_draw_urban_outlines_scales_alpha_for_subpixel_widths(monkeypatch) -> No
         normalized_to_screen_xy_func=lambda nx, ny, _geometry: (float(nx), float(ny)),
     )
 
-    assert painter.alpha_values == [3, 1, 0, 12]
-    assert [round(width, 3) for width in painter.width_values] == [
-        0.92,
-        0.72,
-        0.44,
-        0.228,
-    ]
-
-
-def test_draw_urban_outlines_thickens_tall_buildings(monkeypatch) -> None:
-    monkeypatch.setattr(
-        render_terrain_module,
-        "altaz_to_normalized_xy",
-        lambda alt, az, _view_center, **_kwargs: (float(az), float(alt)),
-    )
-    monkeypatch.setattr(
-        render_terrain_module,
-        "normalized_to_screen_xy",
-        lambda nx, ny, _geometry: (float(nx), float(ny)),
-    )
-    monkeypatch.setattr(
-        render_terrain_module,
-        "is_in_fov",
-        lambda *_args, **_kwargs: True,
-    )
-
-    class _Painter:
-        def __init__(self) -> None:
-            self.width_values: list[float] = []
-
-        def save(self) -> None:
-            pass
-
-        def restore(self) -> None:
-            pass
-
-        def setPen(self, pen) -> None:
-            if not hasattr(pen, "widthF"):
-                return
-            self.width_values.append(float(pen.widthF()))
-
-        def setBrush(self, *_args, **_kwargs) -> None:
-            pass
-
-        def drawPolyline(self, _poly) -> None:
-            pass
-
-    painter = _Painter()
-    render_terrain_module.draw_urban_outlines(
-        painter,
-        geometry=SimpleNamespace(center=(0, 0), radius=1),
-        urban_outlines=[
-            UrbanOutlinePolyline(
-                points=[(-10.0, 10.0), (-12.0, 12.0)],
-                height_m=600.0,
-                distance_km=0.01,
-            )
-        ],
-        viewer=_viewer(),
-        opacity=0.38,
-        line_width_scale=0.5,
-        is_in_fov_func=lambda *_args, **_kwargs: True,
-        altaz_to_normalized_xy_func=lambda alt, az, _view_center, **_kwargs: (
-            float(alt),
-            float(az),
-        ),
-        normalized_to_screen_xy_func=lambda nx, ny, _geometry: (float(nx), float(ny)),
-    )
-
-    assert [round(width, 2) for width in painter.width_values[:4]] == [
-        9.2,
-        7.2,
-        4.4,
-        1.14,
-    ]
+    assert painter.alpha_values == [12]
+    assert [round(width, 3) for width in painter.width_values] == [0.228]
 
 
 def test_draw_terrain_horizon_line_scales_line_widths(monkeypatch) -> None:

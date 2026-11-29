@@ -37,14 +37,8 @@ URBAN_OUTLINE_FOREGROUND_MIN_WIDTH = 1.32
 NEARBY_WALL_OPACITY_SCALE = 0.75
 URBAN_OUTLINE_FOREGROUND_MAX_WIDTH = 2.28
 URBAN_OUTLINE_FOREGROUND_CORE_WIDTH = 0.96
-URBAN_OUTLINE_UNDERLAY_MIN_WIDTH = 2.0
-URBAN_OUTLINE_UNDERLAY_WIDTH = 4.4
-URBAN_OUTLINE_UNDERLAY_MID_WIDTH = 7.2
-URBAN_OUTLINE_UNDERLAY_OUTER_WIDTH = 9.2
 URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM = 0.01
 URBAN_OUTLINE_NEAR_DISTANCE_KM = 0.5
-URBAN_OUTLINE_HEIGHT_THICKEN_START_M = 100.0
-URBAN_OUTLINE_HEIGHT_THICKEN_FULL_M = 600.0
 URBAN_OUTLINE_FILL_ALPHA_FLOOR = 0.04
 URBAN_OUTLINE_FILL_ALPHA_SCALE = 0.18
 URBAN_OUTLINE_FILL_BRIGHTNESS_SCALE = 1.2
@@ -196,19 +190,6 @@ def _urban_outline_foreground_alpha(opacity: float) -> float:
     return max(0.0, min(1.0, float(opacity)))
 
 
-def _urban_outline_height_width_scale(height_m: float) -> float:
-    height_m = float(height_m)
-    if height_m <= URBAN_OUTLINE_HEIGHT_THICKEN_START_M:
-        return 1.0
-    if height_m >= URBAN_OUTLINE_HEIGHT_THICKEN_FULL_M:
-        return 2.0
-    span = URBAN_OUTLINE_HEIGHT_THICKEN_FULL_M - URBAN_OUTLINE_HEIGHT_THICKEN_START_M
-    if span <= 0.0:
-        return 2.0
-    t = (height_m - URBAN_OUTLINE_HEIGHT_THICKEN_START_M) / span
-    return 1.0 + t
-
-
 def _urban_outline_fill_alpha(opacity: float) -> int:
     fill_opacity = max(
         0.0,
@@ -246,11 +227,6 @@ def _urban_outline_fragment_is_large_enough_for_fill(
     ) >= URBAN_OUTLINE_FILL_MIN_SCREEN_SPAN_PX
 
 
-def _urban_outline_underlay_alpha(opacity: float) -> float:
-    opacity = max(0.0, min(1.0, float(opacity)))
-    return max(0.0, min(1.0, 0.006 + (opacity * 0.03)))
-
-
 def _dampen_alpha_for_narrow_width(alpha: float, width: float) -> float:
     width_alpha_scale = min(1.0, max(0.0, float(width)))
     return max(0.0, min(1.0, float(alpha) * width_alpha_scale))
@@ -263,64 +239,6 @@ def _viewer_projection_params(
     edge_fov_deg = float(viewer.edge_fov_deg)
     content_fov_deg = float(viewer.content_fov_deg)
     return view_center, edge_fov_deg, content_fov_deg
-
-
-def _urban_outline_uses_underlay(distance_km: float) -> bool:
-    return (
-        math.isfinite(float(distance_km))
-        and float(distance_km) <= URBAN_OUTLINE_NEAR_DISTANCE_KM
-    )
-
-
-def _urban_outline_underlay_width(
-    distance_km: float, *, width_scale: float = 1.0
-) -> float:
-    if not math.isfinite(float(distance_km)):
-        return 0.0
-    d = max(
-        URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM,
-        min(URBAN_OUTLINE_NEAR_DISTANCE_KM, float(distance_km)),
-    )
-    span = URBAN_OUTLINE_NEAR_DISTANCE_KM - URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM
-    if span <= 0.0:
-        return URBAN_OUTLINE_UNDERLAY_WIDTH * float(width_scale)
-    t = (URBAN_OUTLINE_NEAR_DISTANCE_KM - d) / span
-    base_width = URBAN_OUTLINE_UNDERLAY_MIN_WIDTH + (
-        (URBAN_OUTLINE_UNDERLAY_WIDTH - URBAN_OUTLINE_UNDERLAY_MIN_WIDTH) * t
-    )
-    return base_width * float(width_scale)
-
-
-def _urban_outline_mid_width(distance_km: float, *, width_scale: float = 1.0) -> float:
-    if not math.isfinite(float(distance_km)):
-        return 0.0
-    d = max(
-        URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM,
-        min(URBAN_OUTLINE_NEAR_DISTANCE_KM, float(distance_km)),
-    )
-    span = URBAN_OUTLINE_NEAR_DISTANCE_KM - URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM
-    if span <= 0.0:
-        return URBAN_OUTLINE_UNDERLAY_MID_WIDTH * float(width_scale)
-    t = (URBAN_OUTLINE_NEAR_DISTANCE_KM - d) / span
-    base_width = 2.0 + ((URBAN_OUTLINE_UNDERLAY_MID_WIDTH - 2.0) * t)
-    return base_width * float(width_scale)
-
-
-def _urban_outline_outer_width(
-    distance_km: float, *, width_scale: float = 1.0
-) -> float:
-    if not math.isfinite(float(distance_km)):
-        return 0.0
-    d = max(
-        URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM,
-        min(URBAN_OUTLINE_NEAR_DISTANCE_KM, float(distance_km)),
-    )
-    span = URBAN_OUTLINE_NEAR_DISTANCE_KM - URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM
-    if span <= 0.0:
-        return URBAN_OUTLINE_UNDERLAY_OUTER_WIDTH * float(width_scale)
-    t = (URBAN_OUTLINE_NEAR_DISTANCE_KM - d) / span
-    base_width = 2.4 + ((URBAN_OUTLINE_UNDERLAY_OUTER_WIDTH - 2.4) * t)
-    return base_width * float(width_scale)
 
 
 def _urban_outline_foreground_width(
@@ -1211,11 +1129,6 @@ def draw_urban_outlines(
     layer_rgb = (
         URBAN_OUTLINE_LAYER_LINE_COLOR if layer_style is None else layer_style.rgb
     )
-    underlay_rgb = (
-        layer_rgb
-        if layer_style is None or layer_style.outline_rgba is None
-        else layer_style.outline_rgba[:3]
-    )
     use_vectorized_walls = (
         is_in_fov_func is is_in_fov
         and altaz_to_normalized_xy_func is altaz_to_normalized_xy
@@ -1323,10 +1236,6 @@ def draw_urban_outlines(
         distance_km = float(outline_entry.distance_km)
         if len(outline) < 2:
             continue
-        height_scale = _urban_outline_height_width_scale(
-            float(outline_entry.height_m)
-        )
-        thickened_width_scale = width_scale * height_scale
         fill_color = QColor(*layer_rgb)
         fill_color.setAlpha(
             0 if outline_entry.building_id in buildings_with_walls
@@ -1355,80 +1264,6 @@ def draw_urban_outlines(
         foreground_pen.setCosmetic(True)
         foreground_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         foreground_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-
-        underlay_pen = None
-        mid_underlay_pen = None
-        outer_underlay_pen = None
-        if _urban_outline_uses_underlay(distance_km):
-            underlay_width = _urban_outline_underlay_width(
-                distance_km, width_scale=thickened_width_scale
-            )
-            underlay_color = QColor(*underlay_rgb)
-            underlay_color.setAlpha(
-                int(
-                    round(
-                        255.0
-                        * _dampen_alpha_for_narrow_width(
-                            0.25 * _urban_outline_underlay_alpha(layer_opacity),
-                            underlay_width,
-                        )
-                    )
-                )
-            )
-            underlay_pen = QPen(
-                underlay_color,
-                underlay_width,
-                Qt.PenStyle.SolidLine,
-            )
-            underlay_pen.setCosmetic(True)
-            underlay_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            underlay_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            mid_underlay_width = _urban_outline_mid_width(
-                distance_km, width_scale=thickened_width_scale
-            )
-            mid_underlay_color = QColor(*underlay_rgb)
-            mid_underlay_color.setAlpha(
-                int(
-                    round(
-                        255.0
-                        * _dampen_alpha_for_narrow_width(
-                            0.50 * _urban_outline_underlay_alpha(layer_opacity),
-                            mid_underlay_width,
-                        )
-                    )
-                )
-            )
-            mid_underlay_pen = QPen(
-                mid_underlay_color,
-                mid_underlay_width,
-                Qt.PenStyle.SolidLine,
-            )
-            mid_underlay_pen.setCosmetic(True)
-            mid_underlay_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            mid_underlay_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            outer_underlay_width = _urban_outline_outer_width(
-                distance_km, width_scale=thickened_width_scale
-            )
-            outer_underlay_color = QColor(*underlay_rgb)
-            outer_underlay_color.setAlpha(
-                int(
-                    round(
-                        255.0
-                        * _dampen_alpha_for_narrow_width(
-                            0.90 * _urban_outline_underlay_alpha(layer_opacity),
-                            outer_underlay_width,
-                        )
-                    )
-                )
-            )
-            outer_underlay_pen = QPen(
-                outer_underlay_color,
-                outer_underlay_width,
-                Qt.PenStyle.SolidLine,
-            )
-            outer_underlay_pen.setCosmetic(True)
-            outer_underlay_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            outer_underlay_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 
         def _draw_fragments(
             fragments: list[list[tuple[float, float]]], pen: QPen
@@ -1485,9 +1320,6 @@ def draw_urban_outlines(
 
         def _draw_points(
             points: list[tuple[float, float]],
-            outer_underlay_pen: QPen | None = outer_underlay_pen,
-            mid_underlay_pen: QPen | None = mid_underlay_pen,
-            underlay_pen: QPen | None = underlay_pen,
             foreground_pen: QPen = foreground_pen,
         ) -> None:
             if len(points) < 2:
@@ -1498,12 +1330,6 @@ def draw_urban_outlines(
             else:
                 fragments = split_by_gaps_func(points)
             _fill_fragments(fragments)
-            if outer_underlay_pen is not None:
-                _draw_fragments(fragments, outer_underlay_pen)
-            if mid_underlay_pen is not None:
-                _draw_fragments(fragments, mid_underlay_pen)
-            if underlay_pen is not None:
-                _draw_fragments(fragments, underlay_pen)
             _draw_fragments(fragments, foreground_pen)
 
         points: list[tuple[float, float]] = []
