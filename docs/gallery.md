@@ -4,51 +4,27 @@ These screenshots show urban outline and terrain horizon examples from several p
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="images/screenshot-sydney.png" alt="Circular Quay, Sydney" width="100%" /></td>
-    <td align="center" width="25%"><img src="images/screenshot-tokyotower.png" alt="Near Tokyo Tower, Tokyo" width="100%" /></td>
-    <td align="center" width="25%"><img src="images/screenshot-mtfuji.png" alt="View of Mt. Fuji, Japan" width="100%" /></td>
-    <td align="center" width="25%"><img src="images/screenshot-izumo.png" alt="Izumo Taisha, Japan" width="100%" /></td>
+    <td align="center" width="25%"><img src="images/screenshot-sydney.png" alt="Circular Quay, Sydney" width="100%" /><br><sub>Circular Quay, Sydney</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-tokyotower.png" alt="Near Tokyo Tower, Tokyo" width="100%" /><br><sub>Near Tokyo Tower, Tokyo</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-mtfuji.png" alt="View of Mt. Fuji, Japan" width="100%" /><br><sub>View of Mt. Fuji, Japan</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-izumo.png" alt="Izumo Taisha, Japan" width="100%" /><br><sub>Izumo Taisha, Japan</sub></td>
   </tr>
   <tr>
-    <td align="center"><sub>Circular Quay, Sydney</sub></td>
-    <td align="center"><sub>Near Tokyo Tower, Tokyo</sub></td>
-    <td align="center"><sub>View of Mt. Fuji, Japan</sub></td>
-    <td align="center"><sub>Izumo Taisha, Japan</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-taipei.png" alt="Taipei 101, Taiwan" width="100%" /><br><sub>Taipei 101, Taiwan</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-marinabay.png" alt="Marina Bay, Singapore" width="100%" /><br><sub>Marina Bay, Singapore</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-burjkhalifa-nc.png" alt="Near Burj Khalifa, Dubai" width="100%" /><br><sub>Near Burj Khalifa, Dubai</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-manarola.png" alt="Manarola, Italy" width="100%" /><br><sub>Manarola, Italy</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="images/screenshot-taipei.png" alt="Taipei 101, Taiwan" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-marinabay.png" alt="Marina Bay, Singapore" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-burjkhalifa-nc.png" alt="Near Burj Khalifa, Dubai" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-manarola.png" alt="Manarola, Italy" width="100%" /></td>
+    <td align="center" width="25%"><img src="images/screenshot-jungfraujoch.png" alt="Jungfraujoch, Switzerland" width="100%" /><br><sub>Jungfraujoch, Switzerland</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-sagradafamilia.png" alt="Sagrada Familia, Barcelona" width="100%" /><br><sub>Sagrada Familia, Barcelona</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-westminsterbridge.png" alt="Westminster Bridge, London" width="100%" /><br><sub>Westminster Bridge, London</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-uyuni.png" alt="Salar de Uyuni, Bolivia" width="100%" /><br><sub>Salar de Uyuni, Bolivia</sub></td>
   </tr>
   <tr>
-    <td align="center"><sub>Taipei 101, Taiwan</sub></td>
-    <td align="center"><sub>Marina Bay, Singapore</sub></td>
-    <td align="center"><sub>Near Burj Khalifa, Dubai</sub></td>
-    <td align="center"><sub>Manarola, Italy</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="images/screenshot-jungfraujoch.png" alt="Jungfraujoch, Switzerland" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-sagradafamilia.png" alt="Sagrada Familia, Barcelona" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-westminsterbridge.png" alt="Westminster Bridge, London" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-uyuni.png" alt="Salar de Uyuni, Bolivia" width="100%" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Jungfraujoch, Switzerland</sub></td>
-    <td align="center"><sub>Sagrada Familia, Barcelona</sub></td>
-    <td align="center"><sub>Westminster Bridge, London</sub></td>
-    <td align="center"><sub>Salar de Uyuni, Bolivia</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="images/screenshot-atlanta.png" alt="Atlanta, Georgia" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-bliss.png" alt="Bliss hill, California" width="100%" /></td>
-    <td align="center"><img src="images/screenshot-maunakea.png" alt="Maunakea, Hawaii" width="100%" /></td>
-    <td></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Atlanta, Georgia</sub></td>
-    <td align="center"><sub>Bliss hill, California</sub></td>
-    <td align="center"><sub>Maunakea, Hawaii</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-atlanta.png" alt="Atlanta, Georgia" width="100%" /><br><sub>Atlanta, Georgia</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-bliss.png" alt="Bliss hill, California" width="100%" /><br><sub>Bliss hill, California</sub></td>
+    <td align="center" width="25%"><img src="images/screenshot-maunakea.png" alt="Maunakea, Hawaii" width="100%" /><br><sub>Maunakea, Hawaii</sub></td>
     <td></td>
   </tr>
 </table>
