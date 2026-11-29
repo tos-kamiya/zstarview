@@ -1,5 +1,12 @@
 # zstarview Release Notes
 
+## 2.2.10
+
+- Draw aircraft and satellites in coral `(255, 125, 105)` instead of
+  purple, so they stand out better against the daytime sky.
+- Use `-a 0.5` in the README aircraft examples. The default stays at
+  `0.0` (aircraft off).
+
 ## 2.2.9
 
 - Draw building outlines and walls in a near-neutral white `(230, 237, 244)`
