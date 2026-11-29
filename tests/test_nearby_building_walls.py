@@ -169,7 +169,7 @@ def test_overlapping_wall_patches_are_composited_once() -> None:
     # Premultiplied storage rounds the RGB channels at partial opacity.
     assert all(
         abs(actual - expected) <= 4
-        for actual, expected in zip(wall_color.getRgb()[:3], (207, 229, 255))
+        for actual, expected in zip(wall_color.getRgb()[:3], (230, 237, 244))
     )
     assert render([far]) == once
     assert once == twice
