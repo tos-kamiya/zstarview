@@ -62,8 +62,8 @@ right now or at any other moment.
 - **Sky Color**: the sky-color disc is generated dynamically from a spherical-atmosphere scattering model that combines Rayleigh scattering and Mie scattering. It responds to the Sun's position and observing conditions.
 - **Clouds**: real-time Himawari/GOES satellite data are downloaded and rendered as satellite-pixel voxels by default. In the Europe band, the experimental `--geo-satellite true` option uses MET Norway imagery.
 - **Tropical cyclones**: active hurricanes / typhoons from a public ArcGIS `Active_Hurricanes_v1` FeatureServer can be shown as small markers with projected current-position tracking and a distance cutoff.
-- **Artificial satellites**: ISS, JWST, Voyager 1, Voyager 2, Parker, Europa Clipper, Lucy, Psyche, JUICE, Solar Orbiter, and BepiColombo can be drawn as small purple markers between the planet and aircraft layers.
-- **Aircraft**: the optional OpenSky-based nearby-aircraft overlay is disabled by default. Enable it explicitly with a positive `-a` / `--aircraft-opacity` value; when enabled, aircraft are drawn as purple predicted-motion polylines.
+- **Artificial satellites**: ISS, JWST, Voyager 1, Voyager 2, Parker, Europa Clipper, Lucy, Psyche, JUICE, Solar Orbiter, and BepiColombo can be drawn as small coral markers between the planet and aircraft layers.
+- **Aircraft**: the optional OpenSky-based nearby-aircraft overlay is disabled by default. Enable it explicitly with a positive `-a` / `--aircraft-opacity` value; when enabled, aircraft are drawn as coral predicted-motion polylines.
 - **Forecast precipitation**: the optional Open-Meteo forecast layer is disabled by default. It selects the 15-minute forecast interval whose midpoint is closest to the current time. Unlike observation-based layers such as clouds, it shows model predictions that may differ from the precipitation that actually occurs; outside the native 15-minute model regions, Open-Meteo may interpolate these values from hourly forecasts. Enable it with a positive precipitation opacity in `zstarview` or the `zstarview-gui` startup dialog. The first interactive use requires confirmation of the non-commercial Free API terms. `zstarview-export-image` can include precipitation only after that consent has been saved by an interactive launch.
 
 **Building and ground guide overlays:**
@@ -178,7 +178,7 @@ zstarview -p "Matsue Station" --place-countrycode jp  # use a place name
 zstarview Tokyo -Z n  # look toward the northern sky near the horizon
 zstarview Tokyo -A 90  # look up at the zenith
 zstarview --search Ceres
-zstarview Tokyo -a 0.4  # show nearby aircraft
+zstarview Tokyo -a 0.5  # show nearby aircraft
 zstarview Tokyo -P 0.4  # show forecast precipitation
 ```
 

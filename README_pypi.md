@@ -90,7 +90,7 @@ zstarview --offline                  # no network; use cached data only
 zstarview "Tokyo Skytree"
 zstarview "35.68;139.76" --datetime "2025-09-12 21 JST"
 zstarview Tokyo -A 90                # look up at the zenith
-zstarview Tokyo -a 0.4               # show nearby aircraft
+zstarview Tokyo -a 0.5               # show nearby aircraft
 zstarview-export-image Matsue -o matsue.png
 ```
 
