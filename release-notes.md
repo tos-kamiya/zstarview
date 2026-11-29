@@ -1,5 +1,16 @@
 # zstarview Release Notes
 
+## 2.2.9
+
+- Draw building outlines and walls in a near-neutral white `(230, 237, 244)`
+  instead of blue-white, matching zstarview-vr and balancing the sunlit
+  Earth below the horizon.
+- Draw each roof outline as a single crisp line. Nearby buildings no longer
+  get the faint glow lines, and tall buildings no longer get thicker
+  outlines. The thin roof fill and nearby walls are unchanged.
+- Link to the zstarview-vr WebXR preview from the READMEs, and use
+  cloud-free Mt. Fuji and Jungfraujoch views in the screenshot galleries.
+
 ## 2.2.8
 
 - Cap the water-surface search radius at 64 km in the viewer and image exports.
