@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import astropy.time
 from PySide6.QtCore import QPoint, QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 
 import zstarview.gui.window_render as window_render_module
 import zstarview.render.geometry as render_geometry
@@ -898,3 +898,89 @@ def test_present_frame_cache_key_tracks_projected_tropical_cyclone_state() -> No
     )
 
     assert key_a != key_b
+
+
+def test_terrain_foreground_cache_key_ignores_sky_disc_and_cloud_images() -> None:
+    geometry = SimpleNamespace(center=(100, 100), radius=80)
+    celestial_data = SimpleNamespace(time=None)
+    viewer = ViewerData(
+        location=(35.0, 139.0),
+        timezone_name="Asia/Tokyo",
+        city_name="Tokyo",
+        view_center=(45.0, 180.0),
+        observer_height_m=1.7,
+    )
+    dummy = _WindowStub()
+    dummy.width = lambda: 640
+    dummy.height = lambda: 480
+    dummy.visual_preset = "night"
+    dummy._render_cache_stamp = lambda value: (
+        window_render_module.SkyWindowRenderMixin._render_cache_stamp(dummy, value)
+    )
+    cloud_state = SimpleNamespace(image=object())
+    dummy._render_cloud_image = lambda: cloud_state.image
+    dummy.state = SkyWindowState(render_view_center=(45.0, 180.0))
+    dummy.state.sky_disc_image = object()
+
+    def keys() -> tuple[tuple[object, ...], tuple[object, ...]]:
+        kwargs = {
+            "geometry": geometry,
+            "celestial_data": celestial_data,
+            "render_viewer": viewer,
+            "include_fast_overlays": False,
+        }
+        return (
+            SkyWindow._render_frame_cache_key(dummy, **kwargs),
+            SkyWindow._render_frame_cache_key(
+                dummy, include_sky_layers=False, **kwargs
+            ),
+        )
+
+    base_a, foreground_a = keys()
+    dummy.state.sky_disc_image = object()
+    cloud_state.image = object()
+    base_b, foreground_b = keys()
+    dummy.state.urban_outlines = [object()]
+    _, foreground_c = keys()
+
+    assert base_a != base_b
+    assert foreground_a == foreground_b
+    assert foreground_b != foreground_c
+
+
+def test_terrain_layers_draw_cached_foreground_instead_of_layers(
+    monkeypatch,
+) -> None:
+    drawn: list[str] = []
+    monkeypatch.setattr(
+        zstarview_pipeline_module,
+        "_draw_terrain_foreground_layers",
+        lambda *_args, **_kwargs: drawn.append("layers"),
+    )
+    scene = _make_scene()
+    geometry = render_geometry.get_screen_geometry(64, 48, 95.0)
+    foreground = QImage(64, 48, QImage.Format.Format_ARGB32_Premultiplied)
+    foreground.fill(QColor(255, 0, 0, 255))
+
+    for terrain_foreground_image in (None, foreground):
+        image = QImage(64, 48, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        try:
+            zstarview_pipeline_module._draw_terrain_layers(
+                painter,
+                geometry=geometry,
+                scene=scene,
+                viewer=_make_frame(scene, geometry, QRect(0, 0, 64, 48)).viewer,
+                style=_make_style(show_guidelines=False),
+                highlighted_object=None,
+                label_reservations=[],
+                label_candidates=[],
+                draw_asterisms=False,
+                terrain_foreground_image=terrain_foreground_image,
+            )
+        finally:
+            painter.end()
+
+    assert drawn == ["layers"]
+    assert image.pixelColor(0, 0) == QColor(255, 0, 0, 255)

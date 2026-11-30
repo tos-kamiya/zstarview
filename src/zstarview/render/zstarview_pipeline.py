@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QImage, QPainter
 
 from ..gui.composite import SkyCompositorCache
 from ..night_lights import night_light_strength_factor
@@ -40,8 +40,15 @@ def render_base_scene_into_painter(
     draw_stars: bool = True,
     draw_planets: bool = True,
     draw_asterisms: bool = True,
+    terrain_foreground_image: QImage | None = None,
 ) -> None:
-    """Render the regular scenic base scene."""
+    """Render the regular scenic base scene.
+
+    ``terrain_foreground_image``, when given, is a transparent viewport-sized
+    image produced by :func:`render_terrain_foreground_into_painter` for the
+    same frame; it replaces drawing those layers here so callers can cache
+    them independently of the sky layers.
+    """
     win_w, win_h = int(frame.viewport_rect.width()), int(frame.viewport_rect.height())
     star_surface_size = shared.compute_star_render_surface_size(
         win_w,
@@ -150,6 +157,7 @@ def render_base_scene_into_painter(
         label_candidates=local_label_candidates,
         draw_asterisms=draw_asterisms,
         landscape_annotation_opacity=shared._landscape_annotation_opacity(hud),
+        terrain_foreground_image=terrain_foreground_image,
     )
     if draw_stars:
         shared._draw_star_layer(
@@ -394,6 +402,7 @@ def _draw_terrain_layers(
     label_candidates: list[dict[str, Any]],
     draw_asterisms: bool = True,
     landscape_annotation_opacity: float = 1.0,
+    terrain_foreground_image: QImage | None = None,
 ) -> None:
     content_fov_deg = float(viewer.content_fov_deg)
     line_width_scale = shared.compute_star_render_upscale_factor(
@@ -452,6 +461,58 @@ def _draw_terrain_layers(
             theme=style.theme,
         )
         painter.restore()
+    if terrain_foreground_image is not None:
+        painter.drawImage(0, 0, terrain_foreground_image)
+    else:
+        _draw_terrain_foreground_layers(
+            painter,
+            geometry=geometry,
+            scene=scene,
+            viewer=viewer,
+            style=style,
+            simplified_view_active=simplified_view_active,
+            line_width_scale=line_width_scale,
+        )
+
+
+def render_terrain_foreground_into_painter(
+    painter: QPainter,
+    *,
+    frame: FrameContext,
+    scene: RenderSceneData,
+    style: RenderStyle,
+    hud: RenderHudState,
+) -> None:
+    """Draw the terrain/water/road/precipitation/urban layers of the base scene.
+
+    These layers do not depend on the sky-colour disc or clouds and draw only
+    with SourceOver, so drawing them onto a transparent image and compositing
+    that image matches drawing them directly onto the base scene.
+    """
+    _draw_terrain_foreground_layers(
+        painter,
+        geometry=frame.geometry,
+        scene=scene,
+        viewer=frame.viewer,
+        style=style,
+        simplified_view_active=shared._simplified_view_active(hud),
+        line_width_scale=shared.compute_star_render_upscale_factor(
+            frame.geometry.radius * 2,
+            style.star_render_expected_width,
+        ),
+    )
+
+
+def _draw_terrain_foreground_layers(
+    painter: QPainter,
+    *,
+    geometry: ScreenGeometry,
+    scene: RenderSceneData,
+    viewer: ViewerData,
+    style: RenderStyle,
+    simplified_view_active: bool,
+    line_width_scale: float,
+) -> None:
     if simplified_view_active:
         shared._draw_main_terrain_profile_layer(
             painter,

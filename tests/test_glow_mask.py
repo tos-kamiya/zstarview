@@ -418,3 +418,49 @@ def test_compositor_passes_ridge_glow_opacity_to_edge_mask(monkeypatch) -> None:
     painter.end()
 
     assert captured["opacity"] == 0.8
+
+
+def _reference_column_interp(
+    altitude_bins: np.ndarray, columns: np.ndarray, altitudes: np.ndarray
+) -> np.ndarray:
+    return np.asarray(
+        [
+            np.interp(float(alt), altitude_bins, columns[:, index], left=0.0, right=0.0)
+            for index, alt in enumerate(altitudes.tolist())
+        ],
+        dtype=np.float64,
+    )
+
+
+def test_interp_columns_along_altitude_matches_per_pixel_interp() -> None:
+    rng = np.random.default_rng(1234)
+    altitude_bins = np.array([-2.0, 0.0, 1.5, 4.0, 9.0, 20.0])
+    count = 5000
+    columns = rng.random((altitude_bins.size, count))
+    altitudes = rng.uniform(-6.0, 25.0, count)
+    # Exact bin edges, including both ends, must match np.interp too.
+    altitudes[: altitude_bins.size] = altitude_bins
+    altitudes[altitude_bins.size] = -2.0000001
+    altitudes[altitude_bins.size + 1] = 20.0000001
+
+    actual = render_composite._interp_columns_along_altitude(
+        altitude_bins, columns, altitudes
+    )
+
+    np.testing.assert_allclose(
+        actual,
+        _reference_column_interp(altitude_bins, columns, altitudes),
+        rtol=1.0e-12,
+        atol=1.0e-15,
+    )
+
+
+def test_interp_columns_along_altitude_single_bin_matches_interp() -> None:
+    altitude_bins = np.array([3.0])
+    columns = np.array([[0.25, 0.5, 0.75]])
+    altitudes = np.array([2.0, 3.0, 4.0])
+
+    np.testing.assert_array_equal(
+        render_composite._interp_columns_along_altitude(altitude_bins, columns, altitudes),
+        _reference_column_interp(altitude_bins, columns, altitudes),
+    )

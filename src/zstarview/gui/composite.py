@@ -291,6 +291,48 @@ def _crop_night_light_alpha_grid_altitude_bins(
     return cropped_altitude_bins, cropped_alpha_grid
 
 
+def _interp_columns_along_altitude(
+    altitude_bins: np.ndarray,
+    columns: np.ndarray,
+    altitudes: np.ndarray,
+) -> np.ndarray:
+    """Interpolate column ``i`` of ``columns`` at ``altitudes[i]``.
+
+    Vectorized equivalent of ``np.interp(altitudes[i], altitude_bins,
+    columns[:, i], left=0.0, right=0.0)`` for every ``i``; ``altitude_bins``
+    must be increasing.
+    """
+    alt = np.asarray(altitudes, dtype=np.float64).reshape(-1)
+    result = np.zeros(alt.shape, dtype=np.float64)
+    bin_count = int(altitude_bins.size)
+    if bin_count == 0 or alt.size == 0:
+        return result
+    column_index = np.arange(alt.size)
+    if bin_count == 1:
+        on_bin = alt == altitude_bins[0]
+        result[on_bin] = columns[0, column_index[on_bin]]
+        return result
+    in_range = (alt >= altitude_bins[0]) & (alt <= altitude_bins[-1])
+    # Upper bin index of the bracketing segment; the last bin maps onto the
+    # final segment so that ``alt == altitude_bins[-1]`` returns its value.
+    upper = np.clip(
+        np.searchsorted(altitude_bins, alt, side="right"),
+        1,
+        bin_count - 1,
+    )
+    lower = upper - 1
+    x0 = altitude_bins[lower]
+    x1 = altitude_bins[upper]
+    y0 = columns[lower, column_index]
+    y1 = columns[upper, column_index]
+    span = x1 - x0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(span > 0.0, (alt - x0) / span, 0.0)
+    values = y0 + t * (y1 - y0)
+    result[in_range] = values[in_range]
+    return result
+
+
 def _interp_night_light_alpha_grid(
     profile: NightLightGlowProfile,
     azimuths_deg: np.ndarray,
@@ -333,19 +375,7 @@ def _interp_night_light_alpha_grid(
         for alt_index in range(altitude_bins.size):
             az_interp[alt_index, :] = np.interp(az, sample_az_ext, grid_ext[alt_index, :])
         alt = np.asarray(altitudes_deg, dtype=np.float64).reshape(-1)
-        return np.asarray(
-            [
-                np.interp(
-                    float(target_alt),
-                    altitude_bins,
-                    az_interp[:, index],
-                    left=0.0,
-                    right=0.0,
-                )
-                for index, target_alt in enumerate(alt.tolist())
-            ],
-            dtype=np.float64,
-        )
+        return _interp_columns_along_altitude(altitude_bins, az_interp, alt)
 
     alt = np.asarray(altitudes_deg, dtype=np.float64).reshape(-1)
     return np.interp(alt, altitude_bins, az_values, left=0.0, right=0.0).astype(np.float64, copy=False)

@@ -115,7 +115,13 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
         celestial_data: CelestialData,
         render_viewer: ViewerData | None = None,
         include_fast_overlays: bool = True,
+        include_sky_layers: bool = True,
     ) -> tuple[object, ...]:
+        """Return the base-frame cache key.
+
+        ``include_sky_layers=False`` omits the sky-colour disc and cloud images
+        for caches of layers drawn independently of them (terrain foreground).
+        """
         if frame is None:
             if geometry is None or render_viewer is None:
                 raise TypeError("frame or geometry/render_viewer must be provided")
@@ -189,9 +195,17 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
             SkyWindowRenderCacheMixin._celestial_scene_cache_stamp(
                 self, celestial_data
             ),
-            self._render_cache_stamp(self.state.sky_disc_image),
+            (
+                self._render_cache_stamp(self.state.sky_disc_image)
+                if include_sky_layers
+                else None
+            ),
             self._render_cache_stamp(self.state.night_light_glow_profile),
-            self._render_cache_stamp(self._render_cloud_image()),
+            (
+                self._render_cache_stamp(self._render_cloud_image())
+                if include_sky_layers
+                else None
+            ),
             self._render_cache_stamp(self.state.terrain_horizon_profile),
             self._render_cache_stamp(self.state.terrain_horizon_profile_distances_m),
             self._render_cache_stamp(self.state.terrain_secondary_ridges_altaz_layers),

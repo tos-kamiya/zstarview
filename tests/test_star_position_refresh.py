@@ -213,7 +213,8 @@ def test_twilight_sky_disc_and_stars_apply_together_with_aligned_timers() -> Non
     assert probe.state.sky_disc_image is sky_disc_image
     assert probe.state.celestial_data is not None
     assert probe.state.celestial_data.stars is stars
-    assert probe._compositor.count == 1
+    # The composite cache is keyed on the disc image; glow masks stay cached.
+    assert probe._compositor.count == 0
     assert probe.client_updates == 1
     star_next = probe.state.star_next_refresh_utc
     assert star_next is not None

@@ -89,8 +89,12 @@ GUI の更新はおおむね次の順で進む。
 
 ### 4.1 ウィンドウ内のフレームキャッシュ
 
-`src/zstarview/gui/window_render.py` では、次の 4 層を持つ。
+`src/zstarview/gui/window_render.py` では、次の層を持つ。
 
+- `_terrain_foreground_cache_key` / `_terrain_foreground_cache_image`
+  - base scene のうち、地形の副稜線、水面、道路夜景、降水、建物アウトラインを透明画像に描いた結果を保持する（`render_terrain_foreground_into_painter`）。
+  - キーは base scene のキーから空色ディスクと雲の画像識別子を除いたもの（`_render_frame_cache_key(include_sky_layers=False)`）とする。空色ディスクや雲だけが更新されたときは再描画せず、base scene の再生成時にこの画像を合成する。
+  - これらの層は SourceOver だけで描くため、透明画像へ描いてから合成しても直接描画と一致する。4K の実データでは、99% 以上の画素が一致し、2/255 を超える差は水平線付近の約0.02%の画素（最大14/255）にとどまる。半透明の線が重なる箇所の8bit丸め差である。
 - `_frame_cache_key` / `_frame_cache_image`
   - base scene の描画結果を保持する。
   - sky disc、terrain、water、urban outline などの条件が変わると無効になる。
@@ -139,6 +143,8 @@ present frameが変わらず、tone curve設定も同じなら、hoverやstatus 
 `src/zstarview/gui/composite.py` の `SkyCompositorCache` は、sky image と cloud / terrain / glow の合成をまとめて再利用する。
 
 - `invalidate()` で合成結果と glow mask の両方を捨てる。
+- 空色ディスクの単独更新では `invalidate()` を呼ばない。合成キーに空色ディスク画像の `cacheKey()` が入っているため合成結果は自然に作り直され、空色に依存しない glow mask は保持される。
+- glow mask の生成では、方位補間した各列を画素ごとの高度で補間する処理を `searchsorted` によるベクトル化で行う（`_interp_columns_along_altitude`）。以前は画素ごとに `np.interp` を呼んでおり、4K では2枚のマスクで約3.6秒かかっていた。
 - `_glow_mask_cache` は夜間光の通常成分を保持する。
 - `_edge_glow_mask_cache` は ridge glow 用の別マスクを保持する。
 - `draw()` は合成キー `comp_key` を作り、同じ条件なら前回の合成結果を使う。

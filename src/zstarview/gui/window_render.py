@@ -30,6 +30,7 @@ from ..render.pipeline import (
     render_base_scene_into_painter,
     render_dynamic_overlay_layers_into_painter,
     render_hud_overlay_into_painter,
+    render_terrain_foreground_into_painter,
 )
 from ..satellites.types import SatelliteOmmRecord, SatelliteOverlayPoint
 from ..solar_hover import normalize_solar_hover_time
@@ -177,6 +178,33 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         base_label_candidates: list[dict[str, object]] = []
 
         def render_base_frame(frame_painter: QPainter) -> None:
+            # Terrain, water, roads, precipitation and buildings do not depend
+            # on the sky disc or clouds; cache them separately so sky-disc and
+            # cloud refreshes only redraw the sky layers.
+            terrain_foreground_image = SkyWindowRenderMixin._render_cached_image(
+                self,
+                image_size=self.client_size(),
+                frame_key=(
+                    "terrain-foreground",
+                    self._render_frame_cache_key(
+                        frame=frame,
+                        celestial_data=render_inputs.scene.celestial_data,
+                        include_fast_overlays=False,
+                        include_sky_layers=False,
+                    ),
+                ),
+                render_fn=lambda foreground_painter: (
+                    render_terrain_foreground_into_painter(
+                        foreground_painter,
+                        frame=frame,
+                        scene=render_inputs.scene,
+                        style=render_inputs.style,
+                        hud=render_inputs.hud,
+                    )
+                ),
+                cache_key_attr="_terrain_foreground_cache_key",
+                cache_image_attr="_terrain_foreground_cache_image",
+            )
             render_base_scene_into_painter(
                 frame_painter,
                 frame=frame,
@@ -189,6 +217,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 draw_stars=False,
                 draw_planets=False,
                 draw_asterisms=False,
+                terrain_foreground_image=terrain_foreground_image,
             )
             self._cached_base_label_candidates = list(base_label_candidates)
 

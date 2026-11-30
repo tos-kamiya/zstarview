@@ -34,9 +34,10 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
         if int(payload.get("render_generation", current_generation)) != current_generation:
             return
         stars_applied = self._apply_star_refresh_payload(payload)
+        # The compositor keys its sky composite on the sky-disc image, so a new
+        # disc needs no invalidate(); keeping the cache preserves the
+        # night-light glow masks, which do not depend on the sky colour.
         sky_disc_applied = self._apply_sky_disc_payload(payload)
-        if sky_disc_applied:
-            self._compositor.invalidate()
         if stars_applied or sky_disc_applied:
             self.request_client_update()
 

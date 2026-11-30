@@ -221,6 +221,7 @@ def render_base_scene_into_painter(
     draw_stars: bool = True,
     draw_planets: bool = True,
     draw_asterisms: bool = True,
+    terrain_foreground_image: QImage | None = None,
 ) -> None:
     from . import zstarview_pipeline
 
@@ -239,6 +240,27 @@ def render_base_scene_into_painter(
         draw_stars=draw_stars,
         draw_planets=draw_planets,
         draw_asterisms=draw_asterisms,
+        terrain_foreground_image=terrain_foreground_image,
+    )
+
+
+def render_terrain_foreground_into_painter(
+    painter: QPainter,
+    *,
+    frame: FrameContext,
+    scene: RenderSceneData,
+    style: RenderStyle,
+    hud: RenderHudState,
+) -> None:
+    """Draw the sky-independent terrain foreground layers of the base scene."""
+    from . import zstarview_pipeline
+
+    zstarview_pipeline.render_terrain_foreground_into_painter(
+        painter,
+        frame=frame,
+        scene=scene,
+        style=style,
+        hud=hud,
     )
 
 
