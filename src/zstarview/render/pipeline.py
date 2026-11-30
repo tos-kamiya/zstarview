@@ -119,6 +119,18 @@ def scene_urban_outline_fill_factor(
     return max(URBAN_OUTLINE_FILL_FACTOR_FLOOR, solar_activity_factor)
 
 
+def scene_urban_roof_night_factor(scene: RenderSceneData) -> float:
+    """Return the day-to-night blend factor for building roof colours.
+
+    Follows the same solar-altitude ramp as road and city lights, but not the
+    post-midnight activity drop: the roof hue tracks darkness, not activity.
+    """
+    sun_alt_deg = _sun_alt_deg(scene.celestial_data)
+    if sun_alt_deg is None:
+        return 0.0
+    return float(night_light_strength_factor(sun_alt_deg))
+
+
 def scene_night_light_opacity_factor(
     scene: RenderSceneData, viewer: ViewerData
 ) -> float:
@@ -659,6 +671,7 @@ def _draw_urban_outline_layer(
         line_width_scale=1.0,
         layer_style=style.theme.overlays.urban_outline,
         inverted_city=bool(style.inverted_city_enabled),
+        night_factor=scene_urban_roof_night_factor(scene),
     )
 
 

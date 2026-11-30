@@ -46,6 +46,7 @@ def test_default_overlay_styles_preserve_existing_palette_swatches() -> None:
     assert overlays.satellite.label_outline_rgba == (0, 0, 0, 76)
     assert overlays.terrain_horizon.rgb == PALETTE_TERRAIN_HORIZON_RGB
     assert overlays.urban_outline.rgb == (230, 237, 244)
+    assert overlays.urban_outline.night_rgb == (216, 231, 248)
     assert overlays.water.rgb == (122, 218, 240)
     assert overlays.earth_guide.rgb == PALETTE_EARTH_GUIDE_RGB
 

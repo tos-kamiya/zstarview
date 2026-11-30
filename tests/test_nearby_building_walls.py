@@ -223,6 +223,58 @@ def test_overlapping_wall_patches_are_composited_once() -> None:
     assert image.pixelColor(80, 100).alpha() == 0
 
 
+def test_urban_roof_rgb_blends_toward_night_colour() -> None:
+    day = (230, 237, 244)
+    night = (216, 231, 248)
+    assert terrain.urban_roof_rgb(day, night, 0.0) == day
+    assert terrain.urban_roof_rgb(day, night, 1.0) == night
+    assert terrain.urban_roof_rgb(day, night, 0.5) == (223, 234, 246)
+    assert terrain.urban_roof_rgb(day, night, 2.0) == night
+    assert terrain.urban_roof_rgb(day, None, 1.0) == day
+
+
+def test_night_factor_tints_roofs_but_not_walls() -> None:
+    wall = UrbanOutlinePolyline(
+        points=[(-5.0, 85.0), (-5.0, 95.0), (5.0, 95.0), (5.0, 85.0)],
+        height_m=10.0,
+        distance_km=0.01,
+        source="nearby_wall",
+        building_id="near",
+    )
+    roof = replace(wall, source="base", points=[*wall.points, wall.points[0]])
+    viewer = ViewerData(
+        location=(0.0, 0.0),
+        timezone_name="UTC",
+        city_name="test",
+        view_center=(0.0, 90.0),
+    )
+
+    def render(outlines: list[UrbanOutlinePolyline], night_factor: float) -> QImage:
+        image = QImage(200, 200, QImage.Format.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        draw_urban_outlines(
+            painter,
+            ScreenGeometry(center=(100, 100), radius=100),
+            viewer,
+            outlines,
+            opacity=1.0,
+            split_by_gaps_func=lambda points: [points],
+            night_factor=night_factor,
+        )
+        painter.end()
+        return image
+
+    day_roof = render([roof], 0.0).pixelColor(100, 100)
+    night_roof = render([roof], 1.0).pixelColor(100, 100)
+    assert day_roof.alpha() == night_roof.alpha() > 0
+    assert night_roof.red() < day_roof.red() - 10
+    assert night_roof.blue() - night_roof.red() > day_roof.blue() - day_roof.red()
+    assert render([wall, roof], 1.0).pixelColor(100, 100) == render(
+        [wall, roof], 0.0
+    ).pixelColor(100, 100)
+
+
 def test_wall_occlusion_requires_full_coverage_and_sufficient_opacity() -> None:
     cover = WallSegment((-3, 10), (3, 10), -5, 5, 10, 10, 2)
     target = WallSegment((-1, 30), (1, 30), -5, 5, 30, 10, 2)
@@ -525,3 +577,18 @@ def test_roof_floor_prisms_skip_rings_around_observer_and_fall_back() -> None:
         (replace(buried, geometry_lod=1, roof_surfaces_lonlat=()),), **kwargs
     )
     assert fallback == expected
+
+
+def test_scene_urban_roof_night_factor_follows_solar_altitude() -> None:
+    from zstarview.render.pipeline import scene_urban_roof_night_factor
+
+    def scene(sun_alt: float | None) -> object:
+        planets = [] if sun_alt is None else [
+            SimpleNamespace(name="sun", alt=sun_alt, az=0.0)
+        ]
+        return SimpleNamespace(celestial_data=SimpleNamespace(planets=planets))
+
+    assert scene_urban_roof_night_factor(scene(None)) == 0.0  # type: ignore[arg-type]
+    assert scene_urban_roof_night_factor(scene(10.0)) == 0.0  # type: ignore[arg-type]
+    assert scene_urban_roof_night_factor(scene(-6.5)) == 0.5  # type: ignore[arg-type]
+    assert scene_urban_roof_night_factor(scene(-20.0)) == 1.0  # type: ignore[arg-type]

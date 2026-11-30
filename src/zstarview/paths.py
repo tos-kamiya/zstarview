@@ -204,6 +204,8 @@ class OverlayLayerStyle:
     label_outline_rgba: tuple[int, int, int, int] | None = None
     line_alpha: int | None = None
     fill: bool = True
+    # Optional night colour blended in by solar altitude (urban roofs only).
+    night_rgb: tuple[int, int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,7 +231,7 @@ DEFAULT_OVERLAY_STYLES = OverlayStyles(
         label_outline_rgba=(0, 0, 0, 76),
     ),
     terrain_horizon=OverlayLayerStyle(rgb=PALETTE_TERRAIN_HORIZON_RGB),
-    urban_outline=OverlayLayerStyle(rgb=(230, 237, 244)),
+    urban_outline=OverlayLayerStyle(rgb=(230, 237, 244), night_rgb=(216, 231, 248)),
     water=OverlayLayerStyle(rgb=(122, 218, 240)),
     earth_guide=OverlayLayerStyle(rgb=PALETTE_EARTH_GUIDE_RGB),
     asterism=OverlayLayerStyle(
@@ -372,6 +374,7 @@ TERRAIN_HORIZON_LINE_COLOR = PALETTE_TERRAIN_HORIZON_RGB
 EARTH_GUIDE_LINE_COLOR = PALETTE_EARTH_GUIDE_RGB
 EARTH_GUIDE_OCEAN_COLOR = PALETTE_EARTH_GUIDE_OCEAN_RGB
 URBAN_OUTLINE_LAYER_LINE_COLOR = (230, 237, 244)
+URBAN_OUTLINE_NIGHT_ROOF_COLOR = (216, 231, 248)
 CELESTIAL_EQUATOR_COLOR = PALETTE_NEVER_RISES_RGB
 ECLIPTIC_COLOR = (236, 173, 2)
 PALETTE_ASTERISM_LABEL_RGB = _rgb_from_hsv(187.1, 49.2, 86.0)

@@ -13,6 +13,7 @@ from ..nearby_walls import WALL_OPACITY_LEVELS, wall_opacity_level
 from ..paths import (
     TERRAIN_HORIZON_LINE_COLOR,
     URBAN_OUTLINE_LAYER_LINE_COLOR,
+    URBAN_OUTLINE_NIGHT_ROOF_COLOR,
     OverlayLayerStyle,
 )
 from ..road_night_lights import (
@@ -1088,6 +1089,22 @@ def _project_wall_panorama(
     return image, QRectF(x0 * dx, y0 * dy, width * dx, height * dy), building_ids
 
 
+def urban_roof_rgb(
+    day_rgb: tuple[int, int, int],
+    night_rgb: tuple[int, int, int] | None,
+    night_factor: float,
+) -> tuple[int, int, int]:
+    """Blend the roof colour from day to night by ``night_factor`` (0..1)."""
+    if night_rgb is None:
+        return day_rgb
+    t = max(0.0, min(1.0, float(night_factor)))
+    return (
+        int(round(day_rgb[0] + (night_rgb[0] - day_rgb[0]) * t)),
+        int(round(day_rgb[1] + (night_rgb[1] - day_rgb[1]) * t)),
+        int(round(day_rgb[2] + (night_rgb[2] - day_rgb[2]) * t)),
+    )
+
+
 def draw_urban_outlines(
     painter: QPainter,
     geometry: ScreenGeometry,
@@ -1109,8 +1126,13 @@ def draw_urban_outlines(
         [list[tuple[float, float]]], list[list[tuple[float, float]]]
     ] = split_by_gaps,
     inverted_city: bool = False,
+    night_factor: float = 0.0,
 ) -> None:
-    """Draw sampled building-top outlines directly on the sky dome."""
+    """Draw sampled building-top outlines directly on the sky dome.
+
+    ``night_factor`` (0 = day, 1 = night) blends the roof line and roof fill
+    colour toward the layer's night colour. Walls keep the day colour.
+    """
     if not urban_outlines:
         return
     alpha_scale = 1.0 if layer_style is None else float(layer_style.alpha_scale)
@@ -1129,6 +1151,10 @@ def draw_urban_outlines(
     layer_rgb = (
         URBAN_OUTLINE_LAYER_LINE_COLOR if layer_style is None else layer_style.rgb
     )
+    night_rgb = (
+        URBAN_OUTLINE_NIGHT_ROOF_COLOR if layer_style is None else layer_style.night_rgb
+    )
+    roof_rgb = urban_roof_rgb(layer_rgb, night_rgb, night_factor)
     use_vectorized_walls = (
         is_in_fov_func is is_in_fov
         and altaz_to_normalized_xy_func is altaz_to_normalized_xy
@@ -1236,7 +1262,7 @@ def draw_urban_outlines(
         distance_km = float(outline_entry.distance_km)
         if len(outline) < 2:
             continue
-        fill_color = QColor(*layer_rgb)
+        fill_color = QColor(*roof_rgb)
         fill_color.setAlpha(
             0 if outline_entry.building_id in buildings_with_walls
             else round(_urban_outline_fill_alpha(layer_opacity) * fill_factor)
@@ -1244,7 +1270,7 @@ def draw_urban_outlines(
         foreground_width = _urban_outline_foreground_width(
             distance_km, width_scale=width_scale
         )
-        foreground_color = QColor(*layer_rgb)
+        foreground_color = QColor(*roof_rgb)
         foreground_color.setAlpha(
             int(
                 round(
