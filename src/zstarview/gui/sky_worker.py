@@ -44,6 +44,7 @@ from ..types import (
     DeepSkyTable,
     ScreenGeometry,
     StarCatalogMeta,
+    StarsTable,
     ViewerData,
 )
 from .application_services import ApplicationServices, wait_for_gui_futures
@@ -191,6 +192,42 @@ class SkyComputationRequest:
             night_light_opacity=float(night_light_opacity),
             render_generation=int(render_generation),
         )
+
+
+@dataclass(frozen=True)
+class StarRefreshRequest:
+    """Inputs for recomputing positions of an existing star table.
+
+    ``star_indices`` are rows of ``star_catalog`` (the table's ``star_index``
+    column), so the refreshed table keeps the same rows and order.
+    """
+
+    star_catalog: StarCatalogArrays
+    star_indices: np.ndarray
+    refresh_interval_s: float
+
+
+def compute_star_refresh(
+    request: StarRefreshRequest,
+    *,
+    viewer_data: ViewerData,
+    time_obj: astropy.time.Time,
+) -> tuple[StarsTable, astropy.time.Time]:
+    """Recompute star alt/az at the middle of the next refresh interval."""
+    star_time_obj = time_obj + astropy.time.TimeDelta(
+        max(0.0, float(request.refresh_interval_s)) / 2.0,
+        format="sec",
+    )
+    lat, lon = viewer_data.location
+    stars, _ = calculate_visible_stars(
+        request.star_catalog,
+        lat,
+        lon,
+        float(viewer_data.observer_height_m),
+        star_time_obj,
+        subset_indices=request.star_indices,
+    )
+    return stars, star_time_obj
 
 
 def _sky_disc_render_surface(
@@ -438,10 +475,33 @@ def compute_sky_disc_snapshot(
     image_size: tuple[int, int] | None = None,
     sky_disc_render_scale: float = sky_disc.SKY_DISC_RENDER_SCALE,
     render_generation: int = 0,
+    include_sky_disc: bool = True,
+    star_refresh: StarRefreshRequest | None = None,
 ) -> dict[str, object]:
-    """Compute only the low-resolution sky-colour disc."""
+    """Compute the low-resolution sky-colour disc and/or refreshed stars.
+
+    With ``include_sky_disc=False`` only the star refresh runs; the payload
+    then carries ``sky_disc=None``.
+    """
     now = datetime.now(timezone.utc) + delta_t
     time_obj = astropy.time.Time(now)
+    star_payload: dict[str, object] = {}
+    if star_refresh is not None:
+        stars, star_time_obj = compute_star_refresh(
+            star_refresh,
+            viewer_data=viewer_data,
+            time_obj=time_obj,
+        )
+        star_payload = {"stars": stars, "star_time": star_time_obj}
+    if not include_sky_disc:
+        return {
+            "sky_disc": None,
+            "sun_alt_deg": None,
+            "view_center": tuple(viewer_data.view_center),
+            "geometry": geometry,
+            "render_generation": int(render_generation),
+            **star_payload,
+        }
     lat, lon = viewer_data.location
     observer_height_m = float(viewer_data.observer_height_m)
     observer_elevation_m = max(
@@ -510,6 +570,7 @@ def compute_sky_disc_snapshot(
         "view_center": tuple(viewer_data.view_center),
         "geometry": geometry,
         "render_generation": int(render_generation),
+        **star_payload,
     }
 
 
@@ -564,8 +625,10 @@ class SkyDataWorker(QObject):
         image_size: tuple[int, int] | None = None,
         sky_disc_render_scale: float = sky_disc.SKY_DISC_RENDER_SCALE,
         render_generation: int = 0,
+        include_sky_disc: bool = True,
+        star_refresh: StarRefreshRequest | None = None,
     ) -> bool:
-        """Start a background update for only the sky-colour disc."""
+        """Start a background sky-disc and/or star-position refresh."""
         with self._lock:
             if self._stopping or self._running or self._sky_disc_running:
                 return False
@@ -582,6 +645,8 @@ class SkyDataWorker(QObject):
                 "image_size": image_size,
                 "sky_disc_render_scale": sky_disc_render_scale,
                 "render_generation": render_generation,
+                "include_sky_disc": include_sky_disc,
+                "star_refresh": star_refresh,
             },
         )
         return True
@@ -760,6 +825,8 @@ class SkyDataWorker(QObject):
         image_size: tuple[int, int] | None,
         sky_disc_render_scale: float,
         render_generation: int,
+        include_sky_disc: bool = True,
+        star_refresh: StarRefreshRequest | None = None,
     ) -> None:
         try:
             with self._services.native_work_lock:
@@ -773,6 +840,8 @@ class SkyDataWorker(QObject):
                     image_size=image_size,
                     sky_disc_render_scale=sky_disc_render_scale,
                     render_generation=render_generation,
+                    include_sky_disc=include_sky_disc,
+                    star_refresh=star_refresh,
                 )
             with self._lock:
                 if self._stopping:

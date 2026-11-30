@@ -1589,6 +1589,7 @@ def test_sky_data_ready_marks_startup_night_light_loaded_at_night() -> None:
     dummy._continue_initial_data_load = lambda: None
     dummy.request_sky_data_update = lambda **kwargs: None
     dummy._sky_disc_update_interval = lambda: 60
+    dummy._star_refresh_interval = lambda: 15
     dummy.client_width = lambda: 640
     dummy.client_height = lambda: 480
     payload = {
@@ -1647,6 +1648,7 @@ def test_sky_data_ready_marks_startup_ridge_glow_loaded_at_night() -> None:
     dummy._continue_initial_data_load = lambda: None
     dummy.request_sky_data_update = lambda **kwargs: None
     dummy._sky_disc_update_interval = lambda: 60
+    dummy._star_refresh_interval = lambda: 15
     dummy.client_width = lambda: 640
     dummy.client_height = lambda: 480
     payload = {

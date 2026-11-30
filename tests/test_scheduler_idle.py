@@ -45,6 +45,7 @@ class _SchedulerProbe(SkyWindowUpdatesMixin):
             celestial_data=None,
             sky_next_refresh_utc=None,
             sky_disc_next_refresh_utc=None,
+            star_next_refresh_utc=None,
             cloud_next_refresh_utc=None,
             cloud_projection_next_refresh_utc=None,
             meteor_next_refresh_utc=None,
@@ -106,6 +107,10 @@ class _SchedulerProbe(SkyWindowUpdatesMixin):
 
     def start_background_sky_data_update(self, *args: Any, **kwargs: Any) -> bool:
         self.start_calls.append(("sky", dict(kwargs)))
+        return True
+
+    def start_background_sky_disc_update(self, *args: Any, **kwargs: Any) -> bool:
+        self.start_calls.append(("sky_disc", dict(kwargs)))
         return True
 
     def start_background_cloud_update(self, *args: Any, **kwargs: Any) -> None:
@@ -283,3 +288,62 @@ def test_scheduler_tick_groups_data_refreshes_together() -> None:
 
     probe._on_scheduler_tick()
     assert [name for name, _ in probe.start_calls] == ["cloud", "satellite", "aircraft"]
+
+
+def test_scheduler_tick_requests_star_only_refresh_between_sky_discs() -> None:
+    probe = _SchedulerProbe()
+    now = datetime.now(timezone.utc)
+    probe.state.star_next_refresh_utc = now - timedelta(seconds=1)
+    probe.state.sky_disc_next_refresh_utc = now + timedelta(seconds=40)
+
+    probe._on_scheduler_tick()
+
+    assert probe.start_calls == [
+        (
+            "sky_disc",
+            {"reason": "scheduler", "include_sky_disc": False, "include_stars": True},
+        )
+    ]
+    assert probe.state.star_next_refresh_utc > now + timedelta(seconds=14)
+    assert probe.state.sky_disc_next_refresh_utc == now + timedelta(seconds=40)
+
+
+def test_scheduler_tick_sky_disc_refresh_carries_stars() -> None:
+    probe = _SchedulerProbe()
+    now = datetime.now(timezone.utc)
+    probe.state.sky_disc_next_refresh_utc = now - timedelta(seconds=1)
+    probe.state.star_next_refresh_utc = now + timedelta(seconds=10)
+
+    probe._on_scheduler_tick()
+
+    assert probe.start_calls == [
+        (
+            "sky_disc",
+            {"reason": "scheduler", "include_sky_disc": True, "include_stars": True},
+        )
+    ]
+    # Both timers restart together, keeping equal twilight cadences merged.
+    star_delay = probe.state.star_next_refresh_utc - now
+    assert timedelta(seconds=14) < star_delay <= timedelta(seconds=16)
+
+
+def test_scheduler_tick_merges_sky_disc_due_within_one_second() -> None:
+    probe = _SchedulerProbe()
+    now = datetime.now(timezone.utc)
+    probe.state.star_next_refresh_utc = now - timedelta(seconds=1)
+    probe.state.sky_disc_next_refresh_utc = now + timedelta(milliseconds=500)
+
+    probe._on_scheduler_tick()
+
+    assert [kwargs["include_sky_disc"] for _, kwargs in probe.start_calls] == [True]
+
+
+def test_scheduler_tick_skips_star_refresh_when_full_updates_are_as_fast() -> None:
+    probe = _SchedulerProbe()
+    probe.sky_update_interval = 15
+    now = datetime.now(timezone.utc)
+    probe.state.star_next_refresh_utc = now - timedelta(seconds=1)
+
+    probe._on_scheduler_tick()
+
+    assert probe.start_calls == []

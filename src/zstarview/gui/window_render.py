@@ -339,6 +339,10 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             int(fast_frame_size.width()),
             int(fast_frame_size.height()),
             "fast-base",
+            # The fast base scene draws stars itself.
+            SkyWindowRenderMixin._star_table_cache_stamp(
+                self, render_inputs.scene.celestial_data
+            ),
         )
         overlay_time_bucket = None
         try:
@@ -403,7 +407,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             self,
             frame_key=(
                 "fast-present",
-                base_frame_key,
+                fast_base_frame_key,
                 int(fast_frame_size.width()),
                 int(fast_frame_size.height()),
                 round(float(self.satellite_opacity), 3),

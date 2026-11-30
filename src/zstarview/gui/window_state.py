@@ -52,6 +52,7 @@ class SkyWindowState:
     persistent_search_last_error: str | None = None
     sky_next_refresh_utc: datetime | None = None
     sky_disc_next_refresh_utc: datetime | None = None
+    star_next_refresh_utc: datetime | None = None
     cloud_next_refresh_utc: datetime | None = None
     cloud_projection_next_refresh_utc: datetime | None = None
     satellite_next_refresh_utc: datetime | None = None
@@ -67,6 +68,8 @@ class SkyWindowState:
     viewport_interaction_completion_reason: str | None = None
     last_star_render_stats: tuple[int, int, int, int] | None = None
     celestial_data: CelestialData | None = None
+    # Snapshot an in-flight star-position refresh was computed from.
+    star_refresh_source: CelestialData | None = None
     dynamic_display_time: astropy.time.Time | None = None
     dynamic_display_second: int | None = None
     dynamic_planets: list[PlanetBody] | None = None

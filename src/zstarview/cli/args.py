@@ -679,7 +679,10 @@ def add_sky_and_star_arguments(
             "--sky-update-interval",
             type=int,
             default=60,
-            help="Interval for updating stars/sky-color disc in sec. (default: 60).",
+            help=(
+                "Interval for full sky snapshot updates in sec. Star positions "
+                "are also refreshed every 15 sec. between snapshots (default: 60)."
+            ),
         )
     if include_twinkle_argument:
         parser.add_argument(
@@ -1502,7 +1505,10 @@ def add_render_arguments(
             "--sky-update-interval",
             type=int,
             default=60,
-            help="Interval for updating stars/sky-color disc in sec. (default: 60).",
+            help=(
+                "Interval for full sky snapshot updates in sec. Star positions "
+                "are also refreshed every 15 sec. between snapshots (default: 60)."
+            ),
         )
     if include_startup_overlay_arguments:
         parser.add_argument(

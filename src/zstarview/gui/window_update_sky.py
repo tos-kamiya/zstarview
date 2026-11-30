@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import cast
 
@@ -9,6 +10,7 @@ import astropy.time
 from ..cloud_night_lighting import cloud_illumination_key
 from ..render import geometry as render_geometry
 from ..render import sky_disc as render_sky_disc
+from .sky_worker import StarRefreshRequest
 from .window_shared_state import SkyWindowSharedState
 from .window_update_common import (
     _clear_viewport_interaction_wait,
@@ -29,6 +31,16 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
 
     def _on_sky_disc_calculated(self, payload: dict) -> None:
         current_generation = int(getattr(self, "_disc_generation", 0))
+        if int(payload.get("render_generation", current_generation)) != current_generation:
+            return
+        stars_applied = self._apply_star_refresh_payload(payload)
+        sky_disc_applied = self._apply_sky_disc_payload(payload)
+        if sky_disc_applied:
+            self._compositor.invalidate()
+        if stars_applied or sky_disc_applied:
+            self.request_client_update()
+
+    def _apply_sky_disc_payload(self, payload: dict) -> bool:
         current_geometry = render_geometry.get_screen_geometry(
             max(2, int(self.client_width())),
             max(2, int(self.client_height())),
@@ -37,22 +49,48 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
             content_fov_deg=self.viewer_data.content_fov_deg,
         )
         if (
-            int(payload.get("render_generation", current_generation))
-            != current_generation
-            or payload.get("geometry") != current_geometry
+            payload.get("geometry") != current_geometry
             or tuple(payload.get("view_center", ()))
             != tuple(self.viewer_data.view_center)
         ):
-            return
+            return False
         sky_disc_image = payload.get("sky_disc")
         if sky_disc_image is None:
-            return
+            return False
         self.state.sky_disc_image = sky_disc_image
-        self.state.sky_disc_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
+        now_utc = datetime.now(timezone.utc)
+        self.state.sky_disc_next_refresh_utc = now_utc + timedelta(
             seconds=render_sky_disc.sky_disc_update_interval(payload.get("sun_alt_deg"))
         )
-        self._compositor.invalidate()
-        self.request_client_update()
+        if "stars" in payload:
+            # Restart both timers from the same instant so twilight refreshes
+            # (equal intervals) stay merged into one request.
+            self.state.star_next_refresh_utc = now_utc + timedelta(
+                seconds=self._star_refresh_interval()
+            )
+        return True
+
+    def _apply_star_refresh_payload(self, payload: dict) -> bool:
+        stars = payload.get("stars")
+        if stars is None:
+            return False
+        source = self.state.star_refresh_source
+        self.state.star_refresh_source = None
+        celestial_data = self.state.celestial_data
+        if (
+            celestial_data is None
+            or celestial_data is not source
+            or self._viewport_interaction_active()
+            or len(stars["star_index"]) != len(celestial_data.stars["star_index"])
+        ):
+            # A newer full snapshot (or a view drag) superseded this refresh.
+            return False
+        self.state.celestial_data = replace(
+            celestial_data,
+            stars=stars,
+            star_time=payload.get("star_time"),
+        )
+        return True
 
     def _retry_stale_sky_payload(self, *, reason: str) -> None:
         if self._is_shutting_down:
@@ -144,8 +182,12 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
         self.state.dynamic_planet_requested_bucket = None
         self.state.sky_disc_image = payload["sky_disc"]
         self.state.night_light_glow_profile = payload.get("night_light_glow_profile")
-        self.state.sky_disc_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
+        snapshot_time_utc = datetime.now(timezone.utc)
+        self.state.sky_disc_next_refresh_utc = snapshot_time_utc + timedelta(
             seconds=self._sky_disc_update_interval()
+        )
+        self.state.star_next_refresh_utc = snapshot_time_utc + timedelta(
+            seconds=self._star_refresh_interval()
         )
 
         if self.state.viewport_interaction_release_pending:
@@ -321,14 +363,47 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
     def _sky_disc_update_interval(self) -> int:
         return render_sky_disc.sky_disc_update_interval(self._current_sun_alt_deg())
 
-    def start_background_sky_disc_update(self, reason: str = "manual") -> bool:
+    def _star_refresh_interval(self) -> int:
+        """Return the star-position refresh period (never longer than full updates)."""
+        return max(
+            1,
+            min(
+                int(render_sky_disc.STAR_POSITION_REFRESH_INTERVAL_SECONDS),
+                int(self.sky_update_interval),
+            ),
+        )
+
+    def _star_refresh_enabled(self) -> bool:
+        """Star-only refreshes are needed only between slower full updates."""
+        return self._star_refresh_interval() < int(self.sky_update_interval)
+
+    def _star_refresh_request(self) -> StarRefreshRequest | None:
+        celestial_data = self.state.celestial_data
+        if celestial_data is None or not self._star_refresh_enabled():
+            return None
+        return StarRefreshRequest(
+            star_catalog=self.star_catalog_np,
+            star_indices=celestial_data.stars["star_index"],
+            refresh_interval_s=float(self._star_refresh_interval()),
+        )
+
+    def start_background_sky_disc_update(
+        self,
+        reason: str = "manual",
+        *,
+        include_sky_disc: bool = True,
+        include_stars: bool = False,
+    ) -> bool:
         del reason
         if self._viewport_interaction_active():
+            return False
+        star_refresh = self._star_refresh_request() if include_stars else None
+        if not include_sky_disc and star_refresh is None:
             return False
         ephemeris = self._ephemeris
         if ephemeris is None:
             ephemeris = self._services.ephemeris.load()
-        return self._sky_worker.update_sky_disc(
+        started = self._sky_worker.update_sky_disc(
             ephemeris=ephemeris,
             viewer_data=self.viewer_data,
             geometry=render_geometry.get_screen_geometry(
@@ -346,7 +421,12 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
                 max(2, int(self.client_height())),
             ),
             render_generation=int(self._disc_generation),
+            include_sky_disc=include_sky_disc,
+            star_refresh=star_refresh,
         )
+        if started and star_refresh is not None:
+            self.state.star_refresh_source = self.state.celestial_data
+        return started
 
     def start_background_sky_data_update(
         self,
@@ -385,7 +465,9 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
             star_vmag_limit=worker_star_vmag_limit,
             star_subset_indices=star_subset_indices,
             delta_t=self.delta_t,
-            sky_update_interval=self.sky_update_interval,
+            # Stars are drawn at the middle of the period until their next
+            # refresh, which star-only refreshes make shorter than full updates.
+            sky_update_interval=self._star_refresh_interval(),
             sky_disc_alpha=self.sky_disc_alpha,
             theme=self.theme,
             star_catalog_meta=self.star_catalog_meta,

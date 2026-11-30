@@ -69,6 +69,32 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
             return int(value.cacheKey())
         return id(value)
 
+    def _celestial_scene_cache_stamp(self, celestial_data: object) -> object:
+        """Stamp the snapshot parts used by layers other than stars.
+
+        Star-position refreshes replace only ``stars``/``star_time``; leaving
+        them out keeps the expensive base frame cached across those refreshes.
+        """
+        return tuple(
+            self._render_cache_stamp(getattr(celestial_data, name, None))
+            for name in (
+                "time",
+                "planets",
+                "deep_sky_objects",
+                "celestial_equator_points",
+                "ecliptic_points",
+                "horizon_points",
+                "star_catalog_meta",
+            )
+        )
+
+    def _star_table_cache_stamp(self, celestial_data: object) -> object:
+        """Stamp the star table that star, asterism, and label layers draw."""
+        return (
+            self._render_cache_stamp(getattr(celestial_data, "stars", None)),
+            self._render_cache_stamp(getattr(celestial_data, "star_time", None)),
+        )
+
     def _tropical_cyclone_snapshot_cache_value(self) -> object:
         state = self.tropical_cyclone_state
         if state is None:
@@ -160,7 +186,9 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
             ),
             round(float(getattr(self, "_landscape_annotation_opacity", 0.0)), 2),
             bool(self.inverted_city_enabled),
-            self._render_cache_stamp(celestial_data),
+            SkyWindowRenderCacheMixin._celestial_scene_cache_stamp(
+                self, celestial_data
+            ),
             self._render_cache_stamp(self.state.sky_disc_image),
             self._render_cache_stamp(self.state.night_light_glow_profile),
             self._render_cache_stamp(self._render_cloud_image()),
@@ -267,6 +295,9 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
         return (
             "present-frame",
             base_frame_key,
+            SkyWindowRenderCacheMixin._star_table_cache_stamp(
+                self, self.state.celestial_data
+            ),
             self._render_cache_stamp(self.state.dynamic_planets),
             str(self.sky_disc_altaz_rings),
             str(self.sky_disc_altaz_rings_hover),

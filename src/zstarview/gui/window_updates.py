@@ -44,6 +44,11 @@ from .window_update_status import (
     _strip_status_prefix,
     _urban_outline_source_name,
 )
+
+# Scheduler ticks are about one second apart; refreshes due within this
+# window share one sky-worker request.
+SKY_REFRESH_MERGE_WINDOW_SECONDS = 1.0
+
 _SCINTILLATION_RNG = random.Random()
 
 # Re-export helpers that tests and callers historically imported from this module.
@@ -149,16 +154,39 @@ class SkyWindowUpdatesMixin(
                 return
 
         sky_disc_next_refresh = self.state.sky_disc_next_refresh_utc
-        if (
-            not background_updates_busy
-            and isinstance(sky_disc_next_refresh, datetime)
-            and now_utc >= sky_disc_next_refresh
-        ):
-            started = self.start_background_sky_disc_update(reason="scheduler")
+        star_next_refresh = self.state.star_next_refresh_utc
+        star_refresh_enabled = self._star_refresh_enabled()
+        sky_disc_due = isinstance(sky_disc_next_refresh, datetime) and (
+            now_utc >= sky_disc_next_refresh
+        )
+        star_due = (
+            star_refresh_enabled
+            and isinstance(star_next_refresh, datetime)
+            and now_utc >= star_next_refresh
+        )
+        if not background_updates_busy and (sky_disc_due or star_due):
+            # A due sky disc always carries a star refresh, and a star refresh
+            # absorbs a sky disc that falls due within the same second, so the
+            # equal twilight cadences share one request and one repaint.
+            include_sky_disc = sky_disc_due or (
+                isinstance(sky_disc_next_refresh, datetime)
+                and sky_disc_next_refresh - now_utc
+                <= timedelta(seconds=SKY_REFRESH_MERGE_WINDOW_SECONDS)
+            )
+            started = self.start_background_sky_disc_update(
+                reason="scheduler",
+                include_sky_disc=include_sky_disc,
+                include_stars=star_refresh_enabled,
+            )
             if started:
-                self.state.sky_disc_next_refresh_utc = now_utc + timedelta(
-                    seconds=self._sky_disc_update_interval()
-                )
+                if include_sky_disc:
+                    self.state.sky_disc_next_refresh_utc = now_utc + timedelta(
+                        seconds=self._sky_disc_update_interval()
+                    )
+                if star_refresh_enabled:
+                    self.state.star_next_refresh_utc = now_utc + timedelta(
+                        seconds=self._star_refresh_interval()
+                    )
                 return
 
         persistent_next_refresh = self.state.persistent_search_next_refresh_utc

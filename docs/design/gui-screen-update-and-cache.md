@@ -71,6 +71,8 @@ GUI の更新はおおむね次の順で進む。
 - フレームキャッシュにかかる描画リクエストは、ユーザー操作、視線変更、ウィンドウサイズ変更、偶数秒の表示更新、1 分ごとの再描画に限定する。
 - 航空機と人工衛星の2秒周期更新は、フレームキャッシュとは別の短命レイヤーとして扱い、偶数秒tickで同時にpublishする。
 - 恒星はsky snapshotで計算された離散的な位置を表示し、偶数秒tickで位置補間や恒星行列更新を行わない。sky workerの重いsnapshot計算と、惑星・航空機・人工衛星・瞬きの軽量更新は分離する。
+- 恒星位置だけは、snapshot更新（既定60秒）の間に15秒ごとに再計算する（`STAR_POSITION_REFRESH_INTERVAL_SECONDS`）。スケジューラは `star_next_refresh_utc` が来たら sky worker の空色ディスク要求（`update_sky_disc`）を `include_sky_disc=False` と `StarRefreshRequest` 付きで出す。空色ディスクが期限を迎えた要求、または1秒以内に期限を迎える要求には必ず恒星再計算を同乗させ、両方のタイマーを同じ時刻から再開する。薄明時は空色ディスクも15秒周期なので、両者は常に1つの要求と1回の再描画にまとまる。
+- 恒星再計算は表示中の恒星表と同じ `star_index` の行について高度・方位だけを求め直し（約3ms）、`dataclasses.replace` で `CelestialData` の `stars` / `star_time` だけを差し替える。要求時の `CelestialData` を `star_refresh_source` に記録し、結果到着時に表示中のsnapshotと同一でなければ（新しいsnapshotが届いた、または視点ドラッグ中）破棄する。表示時刻は、snapshot更新・恒星再計算とも計算時刻に再計算間隔の半分（7.5秒）を加えた中央時刻とし、snapshotから再計算へ移るときに逆戻りしないようにする。
 - 惑星、太陽、月は次の偶数秒tickを対象時刻として専用workerで先行計算する。結果は対象時刻とgenerationを持つ準備済みフレームとして保持し、対象tickでのみpublishする。空色ディスク、雲の色、夜間光のキャッシュはこの更新で無効化しない。
 - 惑星workerの完了signalは結果を保存するだけとし、それ単独ではrepaintを要求しない。計算が対象tickに間に合わない場合は前回の惑星位置を維持し、遅れて届いた期限切れ結果は破棄する。
 - 偶数秒tickでは、準備済み惑星位置、航空機、人工衛星、瞬きを同じ対象時刻で更新した後、`request_client_update()`を1回だけ呼ぶ。
@@ -92,8 +94,10 @@ GUI の更新はおおむね次の順で進む。
 - `_frame_cache_key` / `_frame_cache_image`
   - base scene の描画結果を保持する。
   - sky disc、terrain、water、urban outline などの条件が変わると無効になる。
+  - `CelestialData` は恒星以外の要素（時刻、惑星、DSO、ガイド線の点列など）の識別子だけをキーに含める（`_celestial_scene_cache_stamp`）。base scene は恒星を描かないため、15秒ごとの恒星再計算で `stars` / `star_time` だけが変わっても、4K で数秒かかる base scene を再描画しない。
 - `_present_frame_cache_key` / `_present_frame_cache_image`
   - base scene に、航空機、人工衛星、台風・サイクロンなどの通常オーバーレイを重ねた表示を保持する。
+  - 恒星、星座線、恒星ラベルをこの層で描くため、キーに恒星表の識別子（`_star_table_cache_stamp`）を含める。fast-mode の base / present キャッシュも恒星を描くので同様にする。
   - この層は、volatile な HUD / status line / mouse hover / search marker を含めない。
   - ラベル候補はこの段階で集約・保持するが、hover や persistent search などの一時表示は paint 時に重ねる。
 - `_display_frame_cache_key` / `_display_frame_cache_image`
@@ -148,7 +152,7 @@ present frameが変わらず、tone curve設定も同じなら、hoverやstatus 
 
 - `dark_star_surface`
   - `vmag > 4.0` の暗い恒星を含む透明サーフェイス。
-  - sky snapshotの生成時に更新し、表示tickでは画像を再生成しない。
+  - sky snapshotの生成時と15秒ごとの恒星位置再計算時に更新し、表示tickでは画像を再生成しない。
 - `bright_star_state`
   - `vmag <= 4.0` の恒星位置、サイズ、色、下敷き、ひし形描画に必要な入力。
   - 恒星サーフェイスはスナップショット時に生成してキャッシュし、表示時に

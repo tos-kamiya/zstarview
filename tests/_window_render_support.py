@@ -153,6 +153,10 @@ class _WindowStub:
             "_sky_disc_update_interval",
             lambda: 60,
         )
+        self._star_refresh_interval = values.get(
+            "_star_refresh_interval",
+            lambda: 15,
+        )
         self._frameless_window = values.get("_frameless_window", False)
         self.observation_info_mode = values.get("observation_info_mode", "bottom")
         self.observation_info_pinned = values.get("observation_info_pinned", False)
