@@ -1,5 +1,23 @@
 # zstarview Release Notes
 
+## 2.3.0
+
+- Refresh star positions every 15 seconds between the regular sky
+  updates (default 60 seconds), so stars no longer jump several pixels
+  at once on large windows. During twilight, the star refresh and the
+  15-second sky-colour refresh happen together in a single redraw.
+  With `--sky-update-interval` of 15 seconds or less, the regular sky
+  updates already cover this.
+- Reduce the pause on sky-colour and cloud updates: terrain, water,
+  road lights, precipitation, and buildings are no longer redrawn
+  when only the sky colour or clouds change, and the night-light glow
+  is computed much faster. At 4K, a sky-colour update now takes about
+  one sixth of the previous time.
+- Draw stars 2-5 times faster with the same appearance, which helps
+  most with many faint stars (for example `-V 10.5`). The first launch
+  prepares the star renderer in the background while the splash screen
+  is shown.
+
 ## 2.2.10
 
 - Draw aircraft and satellites in rose pink `(255, 105, 180)` instead of
