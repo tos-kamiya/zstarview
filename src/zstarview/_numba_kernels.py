@@ -194,3 +194,152 @@ def stamp_cloud_cells_numba(
             softened[y, x] = value + neighbor_sum * (0.25 / 8.0)
 
     return softened
+
+
+# Star canvas kernels.
+#
+# The star renderer accumulates float64 star colours into a float32 RGB canvas.
+# The first write to a pixel sets ``mark`` and appends its flat index to
+# ``touched`` (``count[0]`` holds the length), so the final RGBA conversion
+# visits only lit pixels instead of scanning the whole surface. Each add is
+# ``float32(float64(canvas) + colour)``, matching NumPy's ``np.add.at`` and
+# ``canvas[...] += colour`` on a float32 canvas with float64 colours.
+
+
+@njit(cache=True)
+def _touch_star_pixel(mark, touched, count, x, y, width):
+    if mark[y, x] == 0:
+        mark[y, x] = 1
+        touched[count[0]] = y * width + x
+        count[0] += 1
+
+
+@njit(cache=True)
+def mark_star_rect_numba(
+    mark: np.ndarray,
+    touched: np.ndarray,
+    count: np.ndarray,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+) -> None:
+    """Record ``[y0, y1) x [x0, x1)`` (clipped to the canvas) as touched."""
+    height, width = mark.shape
+    for y in range(max(0, y0), min(height, y1)):
+        for x in range(max(0, x0), min(width, x1)):
+            _touch_star_pixel(mark, touched, count, x, y, width)
+
+
+@njit(cache=True)
+def add_star_points_numba(
+    canvas: np.ndarray,
+    mark: np.ndarray,
+    touched: np.ndarray,
+    count: np.ndarray,
+    xs: np.ndarray,
+    ys: np.ndarray,
+    colors: np.ndarray,
+) -> None:
+    """Add one colour per (x, y) pixel, in order."""
+    width = canvas.shape[1]
+    for i in range(xs.size):
+        x = xs[i]
+        y = ys[i]
+        for c in range(3):
+            canvas[y, x, c] = np.float32(np.float64(canvas[y, x, c]) + colors[i, c])
+        _touch_star_pixel(mark, touched, count, x, y, width)
+
+
+@njit(cache=True)
+def add_star_2x2_numba(
+    canvas: np.ndarray,
+    layer: np.ndarray,
+    mark: np.ndarray,
+    touched: np.ndarray,
+    count: np.ndarray,
+    x0s: np.ndarray,
+    y0s: np.ndarray,
+    colors: np.ndarray,
+) -> None:
+    """Add 2x2 stars via a zeroed scratch ``layer``, then merge it into ``canvas``.
+
+    Contributions are summed per offset (top-left, top-right, bottom-left,
+    bottom-right) across all stars, then the layer is added to the canvas,
+    reproducing four ``np.add.at`` calls followed by ``canvas += layer``.
+    The touched layer pixels are reset to zero.
+    """
+    width = canvas.shape[1]
+    for offset in range(4):
+        dx = offset % 2
+        dy = offset // 2
+        for i in range(x0s.size):
+            x = x0s[i] + dx
+            y = y0s[i] + dy
+            for c in range(3):
+                layer[y, x, c] = np.float32(np.float64(layer[y, x, c]) + colors[i, c])
+    for offset in range(4):
+        dx = offset % 2
+        dy = offset // 2
+        for i in range(x0s.size):
+            x = x0s[i] + dx
+            y = y0s[i] + dy
+            for c in range(3):
+                canvas[y, x, c] = canvas[y, x, c] + layer[y, x, c]
+                layer[y, x, c] = np.float32(0.0)
+            _touch_star_pixel(mark, touched, count, x, y, width)
+
+
+@njit(cache=True)
+def add_star_rects_numba(
+    canvas: np.ndarray,
+    mark: np.ndarray,
+    touched: np.ndarray,
+    count: np.ndarray,
+    x0s: np.ndarray,
+    y0s: np.ndarray,
+    x1s: np.ndarray,
+    y1s: np.ndarray,
+    colors: np.ndarray,
+) -> None:
+    """Add a filled rectangle per star (``[y0, y1) x [x0, x1)``), in order."""
+    width = canvas.shape[1]
+    for i in range(x0s.size):
+        for y in range(y0s[i], y1s[i]):
+            for x in range(x0s[i], x1s[i]):
+                for c in range(3):
+                    canvas[y, x, c] = np.float32(np.float64(canvas[y, x, c]) + colors[i, c])
+                _touch_star_pixel(mark, touched, count, x, y, width)
+
+
+@njit(cache=True)
+def star_canvas_to_rgba_numba(
+    canvas: np.ndarray,
+    flat_indices: np.ndarray,
+    rgba: np.ndarray,
+) -> None:
+    """Convert the listed canvas pixels to straight-alpha RGBA8888.
+
+    Matches the dense conversion: clip to [0, 255], truncate to uint8, use the
+    channel maximum as alpha, and un-premultiply in float32 with round-half-
+    to-even. ``rgba`` must be zero-initialised; unlisted pixels stay zero.
+    """
+    width = canvas.shape[1]
+    scale = np.float32(255.0)
+    for k in range(flat_indices.size):
+        p = flat_indices[k]
+        y = p // width
+        x = p - y * width
+        r = np.uint8(min(np.float32(255.0), max(np.float32(0.0), canvas[y, x, 0])))
+        g = np.uint8(min(np.float32(255.0), max(np.float32(0.0), canvas[y, x, 1])))
+        b = np.uint8(min(np.float32(255.0), max(np.float32(0.0), canvas[y, x, 2])))
+        a = max(r, max(g, b))
+        if a == 0:
+            continue
+        alpha = np.float32(a) / scale
+        for c in range(3):
+            value = r if c == 0 else (g if c == 1 else b)
+            straight = (np.float32(value) / scale) / alpha
+            straight = min(np.float32(1.0), max(np.float32(0.0), straight))
+            rgba[y, x, c] = np.uint8(np.round(straight * scale))
+        rgba[y, x, 3] = a

@@ -13,6 +13,13 @@ from PySide6.QtGui import (
     QPen,
 )
 
+from .._numba_kernels import (
+    add_star_2x2_numba,
+    add_star_points_numba,
+    add_star_rects_numba,
+    mark_star_rect_numba,
+    star_canvas_to_rgba_numba,
+)
 from ..asterisms import ASTERISM_REQUIRED_SOURCE_IDS
 from ..astro import (
     altaz_to_normalized_xy,
@@ -600,6 +607,41 @@ def collect_visible_named_star_labels(
         )
     return positions
 
+def warm_up_star_kernels() -> None:
+    """Compile (or load from the Numba cache) the star canvas kernels.
+
+    The first call of each kernel compiles it (about 1 s without a cache);
+    running this off the GUI thread at startup keeps that out of the first
+    paint.
+    """
+    canvas = np.zeros((4, 4, 3), dtype=np.float32)
+    mark = np.zeros((4, 4), dtype=np.uint8)
+    touched = np.empty(16, dtype=np.int64)
+    touched_count = np.zeros(1, dtype=np.int64)
+    xs = np.zeros(1, dtype=np.int64)
+    colors = np.zeros((1, 3), dtype=np.float64)
+    add_star_points_numba(canvas, mark, touched, touched_count, xs, xs, colors)
+    add_star_2x2_numba(
+        canvas,
+        np.zeros(canvas.shape, dtype=np.float32),
+        mark,
+        touched,
+        touched_count,
+        xs,
+        xs,
+        colors,
+    )
+    add_star_rects_numba(
+        canvas, mark, touched, touched_count, xs, xs, xs + 1, xs + 1, colors
+    )
+    mark_star_rect_numba(mark, touched, touched_count, 0, 0, 1, 1)
+    star_canvas_to_rgba_numba(
+        canvas,
+        touched[: int(touched_count[0])],
+        np.zeros((4, 4, 4), dtype=np.uint8),
+    )
+
+
 def _draw_stars_render(
     painter: QPainter,
     geometry: ScreenGeometry,
@@ -747,7 +789,18 @@ def _draw_stars_render(
     area_ratio = np.clip(expected_area / drawn_area, 0.0, 1.0)
     star_colors = rgb_colors * color_factor[:, None] * area_ratio[:, None]
 
+    # np.zeros/np.empty map lazily allocated pages, so only the pages stars
+    # touch cost anything. ``mark``/``touched``/``touched_count`` record the
+    # written pixels so the RGBA conversion below visits only lit pixels.
     canvas = np.zeros((height_px, width_px, 3), dtype=np.float32)
+    mark = np.zeros((height_px, width_px), dtype=np.uint8)
+    touched = np.empty(height_px * width_px, dtype=np.int64)
+    touched_count = np.zeros(1, dtype=np.int64)
+
+    def _mark_rect(rect_x0: int, rect_y0: int, rect_x1: int, rect_y1: int) -> None:
+        mark_star_rect_numba(
+            mark, touched, touched_count, rect_x0, rect_y0, rect_x1, rect_y1
+        )
 
     ix = np.round(x).astype(int)
     iy = np.round(y).astype(int)
@@ -780,38 +833,50 @@ def _draw_stars_render(
     else:
         size3_to_6_mask = valid_base & (size_px >= 3) & (size_px <= 6) & (~bright_outline_mask)
         outline_mask = valid_base & (size_px >= 7) & (~bright_outline_mask)
+    star_colors = np.ascontiguousarray(star_colors, dtype=np.float64)
+
+    def _int64(values: np.ndarray) -> np.ndarray:
+        return np.ascontiguousarray(values, dtype=np.int64)
+
     single_indices = np.nonzero(single_mask)[0]
     if single_indices.size > 0:
-        single_layer = np.zeros_like(canvas)
-        flat_single = single_layer.reshape(-1, 3)
-        x_single = x0_clamped[single_indices]
-        y_single = y0_clamped[single_indices]
-        flat_idx = y_single * width_px + x_single
-        np.add.at(flat_single, flat_idx, star_colors[single_indices])
-        canvas += single_layer
+        add_star_points_numba(
+            canvas,
+            mark,
+            touched,
+            touched_count,
+            _int64(x0_clamped[single_indices]),
+            _int64(y0_clamped[single_indices]),
+            star_colors[single_indices],
+        )
 
     size2_indices = np.nonzero(size2_mask)[0]
     if size2_indices.size > 0:
-        size2_layer = np.zeros_like(canvas)
-        flat_size2 = size2_layer.reshape(-1, 3)
-        x_size2 = x0[size2_indices]
-        y_size2 = y0[size2_indices]
-        base_idx = y_size2 * width_px + x_size2
-        colors_size2 = star_colors[size2_indices]
-        np.add.at(flat_size2, base_idx, colors_size2)
-        np.add.at(flat_size2, base_idx + 1, colors_size2)
-        np.add.at(flat_size2, base_idx + width_px, colors_size2)
-        np.add.at(flat_size2, base_idx + width_px + 1, colors_size2)
-        canvas += size2_layer
+        add_star_2x2_numba(
+            canvas,
+            # np.zeros (not zeros_like) so untouched pages are never written.
+            np.zeros(canvas.shape, dtype=np.float32),
+            mark,
+            touched,
+            touched_count,
+            _int64(x0[size2_indices]),
+            _int64(y0[size2_indices]),
+            star_colors[size2_indices],
+        )
 
     size3_to_6_indices = np.nonzero(size3_to_6_mask)[0]
     if size3_to_6_indices.size > 0:
-        for idx in size3_to_6_indices:
-            canvas[
-                y0_clamped[idx]:y1_clamped[idx],
-                x0_clamped[idx]:x1_clamped[idx],
-                :,
-            ] += star_colors[idx]
+        add_star_rects_numba(
+            canvas,
+            mark,
+            touched,
+            touched_count,
+            _int64(x0_clamped[size3_to_6_indices]),
+            _int64(y0_clamped[size3_to_6_indices]),
+            _int64(x1_clamped[size3_to_6_indices]),
+            _int64(y1_clamped[size3_to_6_indices]),
+            star_colors[size3_to_6_indices],
+        )
 
     outline_indices = np.nonzero(outline_mask)[0]
     if outline_indices.size > 0:
@@ -842,18 +907,31 @@ def _draw_stars_render(
                     width_px,
                     thickness=2,
                 )
+                for rect_x0, rect_y0 in zip(
+                    outline_x0[size_indices].tolist(), outline_y0[size_indices].tolist()
+                ):
+                    _mark_rect(
+                        rect_x0,
+                        rect_y0,
+                        rect_x0 + int(size_value),
+                        rect_y0 + int(size_value),
+                    )
 
         clipped_indices = np.nonzero(~outline_full_fit)[0]
         for idx in clipped_indices:
-            _draw_rect_outline_rgb(
-                canvas,
+            rect = (
                 int(x0_clamped[outline_indices[idx]]),
                 int(y0_clamped[outline_indices[idx]]),
                 int(x1_clamped[outline_indices[idx]]),
                 int(y1_clamped[outline_indices[idx]]),
+            )
+            _draw_rect_outline_rgb(
+                canvas,
+                *rect,
                 outline_colors[idx],
                 thickness=2,
             )
+            _mark_rect(*rect)
 
     # Overlay a rotated square (diamond) for bright stars to emphasize stars above 2nd magnitude.
     bright_indices = np.nonzero(valid_base & (vmag <= 2.0))[0]
@@ -877,6 +955,14 @@ def _draw_stars_render(
                     half_diag,
                     star_colors[idx] * _OUTLINE_DIAMOND_GAIN,
                 )
+                # The outline's vertices round to these bounds; pixels
+                # outside the canvas are skipped by ``_add_rgb_pixel``.
+                _mark_rect(
+                    int(round(cx - half_diag)),
+                    int(round(cy - half_diag)),
+                    int(round(cx + half_diag)) + 1,
+                    int(round(cy + half_diag)) + 1,
+                )
                 continue
             xmin = max(0, int(math.floor(cx - half_diag)))
             xmax = min(width_px, int(math.ceil(cx + half_diag + 1.0)))
@@ -890,6 +976,7 @@ def _draw_stars_render(
             if not np.any(mask):
                 continue
             canvas[ymin:ymax, xmin:xmax, :][mask] += star_colors[idx] * _DIAMOND_OVERLAY_GAIN
+            _mark_rect(xmin, ymin, xmax, ymax)
 
     for target_star_index, target_alpha in twinkle_targets:
         if float(target_alpha) <= 0.0:
@@ -915,29 +1002,12 @@ def _draw_stars_render(
                     0.0, 1.0 - float(np.clip(target_alpha, 0.0, 1.0))
                 )
 
-    np.clip(canvas, 0.0, 255.0, out=canvas)
-    canvas_uint8 = np.ascontiguousarray(canvas.astype(np.uint8))
-    if canvas_uint8.size == 0:
-        return
-
-    rgba = np.zeros((height_px, width_px, 4), dtype=np.uint8)
-    # Per-pixel max of RGB; a chained maximum avoids the slow reduction over
-    # the short last axis.
-    alpha = np.maximum(
-        np.maximum(canvas_uint8[:, :, 0], canvas_uint8[:, :, 1]),
-        canvas_uint8[:, :, 2],
-    )
-    # Stars cover few pixels, so un-premultiply only the lit ones.  The
-    # float32 operations per pixel are the same as for a full-frame pass.
-    lit = np.flatnonzero(alpha)
-    if lit.size > 0:
-        rgb_float = canvas_uint8.reshape(-1, 3)[lit].astype(np.float32) / 255.0
-        alpha_float = alpha.reshape(-1)[lit].astype(np.float32) / 255.0
-        rgba_rgb = rgb_float / alpha_float[:, None]
-        np.clip(rgba_rgb, 0.0, 1.0, out=rgba_rgb)
-        rgba.reshape(-1, 4)[lit, :3] = np.round(rgba_rgb * 255.0).astype(np.uint8)
-    rgba[:, :, 3] = alpha
-    image = QImage(rgba.data, width_px, height_px, width_px * 4, QImage.Format.Format_RGBA8888).copy()
+    image = QImage(width_px, height_px, QImage.Format.Format_RGBA8888)
+    image.fill(0)
+    if image.bytesPerLine() != width_px * 4:
+        raise RuntimeError("Unexpected RGBA8888 row padding")
+    rgba = np.frombuffer(image.bits(), dtype=np.uint8).reshape(height_px, width_px, 4)
+    star_canvas_to_rgba_numba(canvas, touched[: int(touched_count[0])], rgba)
     painter.save()
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
     painter.drawImage(0, 0, image)

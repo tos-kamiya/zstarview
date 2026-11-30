@@ -185,6 +185,14 @@ LANDSCAPE_CURSOR_IDLE_SECONDS = 0.35
 logger = logging.getLogger(__name__)
 
 
+def _warm_up_star_kernels(services: ApplicationServices) -> None:
+    try:
+        with services.native_work_lock:
+            render_stars.warm_up_star_kernels()
+    except Exception:
+        logger.warning("Star kernel warm-up failed", exc_info=True)
+
+
 def _calendar_second_delay_ms(timestamp: float | None = None) -> int:
     """Return the delay to the next wall-clock second boundary."""
     now = time.time() if timestamp is None else float(timestamp)
@@ -1041,6 +1049,9 @@ class SkyWindowCoreMixin(
     def _setup_update_infrastructure(self) -> None:
         """Initialize timers, worker, and signal wiring for background updates."""
         self._sky_worker = SkyDataWorker(self._services, self)
+        # Compile the star canvas kernels while the splash is shown instead of
+        # during the first paint.
+        self._services.submit(_warm_up_star_kernels, self._services)
         self._sky_worker.data_ready.connect(self._on_sky_data_calculated)
         self._sky_worker.sky_disc_ready.connect(self._on_sky_disc_calculated)
         self._sky_worker.planet_data_ready.connect(self._on_planet_data_calculated)
