@@ -2,8 +2,9 @@
 
 ## 2.2.10
 
-- Draw aircraft and satellites in coral `(255, 125, 105)` instead of
-  purple, so they stand out better against the daytime sky.
+- Draw aircraft and satellites in rose pink `(255, 105, 180)` instead of
+  purple. The brighter pink stays visible against the daytime sky, and
+  small aircraft and satellite markers remain distinct from orange stars.
 - Use `-a 0.5` in the README aircraft examples. The default stays at
   `0.0` (aircraft off).
 
