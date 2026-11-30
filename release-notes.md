@@ -1,5 +1,13 @@
 # zstarview Release Notes
 
+## 2.3.1
+
+- At night, draw building roof outlines and roof fills in a pale
+  icy blue `(216, 231, 248)` so they stand apart from the warm road
+  lights. The colour shifts gradually from the daytime white
+  `(230, 237, 244)` while the Sun goes from -4 to -9 degrees, in step
+  with the road and city lights. Building walls keep the daytime white.
+
 ## 2.3.0
 
 - Refresh star positions every 15 seconds between the regular sky
