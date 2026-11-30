@@ -68,11 +68,11 @@ GUI の更新はおおむね次の順で進む。
 
 - 常時周期処理は、700msのポーリングではなく、カレンダー秒境界に同期する1秒tickへまとめる。繰り返しタイマーの遅延を累積させず、各tick後に次の秒境界までのdelayを再計算するsingle-shot方式を基本とする。
 - tickの識別には現在のカレンダー秒bucketを使う。イベントループの遅延やサスペンドで秒が飛んだ場合は最新bucketへ直接進み、欠落したtickを再生しない。
-- フレームキャッシュにかかる描画リクエストは、ユーザー操作、視線変更、ウィンドウサイズ変更、偶数秒の表示更新、1 分ごとの再描画に限定する。
+- フレームキャッシュにかかる描画リクエストは、ユーザー操作、視線変更、ウィンドウサイズ変更、偶数秒の表示更新、15秒ごとの恒星位置更新、1 分ごとの再描画に限定する。
 - 航空機と人工衛星の2秒周期更新は、フレームキャッシュとは別の短命レイヤーとして扱い、偶数秒tickで同時にpublishする。
 - 恒星はsky snapshotで計算された離散的な位置を表示し、偶数秒tickで位置補間や恒星行列更新を行わない。sky workerの重いsnapshot計算と、惑星・航空機・人工衛星・瞬きの軽量更新は分離する。
-- 恒星位置だけは、snapshot更新（既定60秒）の間に15秒ごとに再計算する（`STAR_POSITION_REFRESH_INTERVAL_SECONDS`）。スケジューラは `star_next_refresh_utc` が来たら sky worker の空色ディスク要求（`update_sky_disc`）を `include_sky_disc=False` と `StarRefreshRequest` 付きで出す。空色ディスクが期限を迎えた要求、または1秒以内に期限を迎える要求には必ず恒星再計算を同乗させ、両方のタイマーを同じ時刻から再開する。薄明時は空色ディスクも15秒周期なので、両者は常に1つの要求と1回の再描画にまとまる。
-- 恒星再計算は表示中の恒星表と同じ `star_index` の行について高度・方位だけを求め直し（約3ms）、`dataclasses.replace` で `CelestialData` の `stars` / `star_time` だけを差し替える。要求時の `CelestialData` を `star_refresh_source` に記録し、結果到着時に表示中のsnapshotと同一でなければ（新しいsnapshotが届いた、または視点ドラッグ中）破棄する。表示時刻は、snapshot更新・恒星再計算とも計算時刻に再計算間隔の半分（7.5秒）を加えた中央時刻とし、snapshotから再計算へ移るときに逆戻りしないようにする。
+- 恒星位置だけは、snapshot更新（既定60秒）の間に15秒ごとに再計算する（`STAR_POSITION_REFRESH_INTERVAL_SECONDS`）。`--sky-update-interval` が15秒以下ならsnapshot更新だけで足りるため行わない（`_star_refresh_enabled()`）。スケジューラは `star_next_refresh_utc` が来たら sky worker の空色ディスク要求（`update_sky_disc`）を `include_sky_disc=False` と `StarRefreshRequest` 付きで出す。恒星再計算が有効な場合、空色ディスクが期限を迎えた要求、または1秒以内に期限を迎える要求には恒星再計算を同乗させ、両方のタイマーを同じ時刻から再開する。薄明時は空色ディスクも15秒周期なので、両者は1つの要求と1回の再描画にまとまる。
+- 恒星再計算は表示中の恒星表と同じ `star_index` の行について高度・方位だけを求め直し（worker上で7等まで約3ms、10.5等まで約51ms）、`dataclasses.replace` で `CelestialData` の `stars` / `star_time` だけを差し替える。要求時の `CelestialData` を `star_refresh_source` に記録し、結果到着時に表示中のsnapshotと同一でなければ（新しいsnapshotが届いた、または視点ドラッグ中）破棄する。表示時刻は、snapshot更新・恒星再計算とも計算時刻に恒星再計算間隔の半分（既定では7.5秒。恒星再計算が無効なら `--sky-update-interval` の半分）を加えた中央時刻とし、snapshotから再計算へ移るときに逆戻りしないようにする。
 - 惑星、太陽、月は次の偶数秒tickを対象時刻として専用workerで先行計算する。結果は対象時刻とgenerationを持つ準備済みフレームとして保持し、対象tickでのみpublishする。空色ディスク、雲の色、夜間光のキャッシュはこの更新で無効化しない。
 - 惑星workerの完了signalは結果を保存するだけとし、それ単独ではrepaintを要求しない。計算が対象tickに間に合わない場合は前回の惑星位置を維持し、遅れて届いた期限切れ結果は破棄する。
 - 偶数秒tickでは、準備済み惑星位置、航空機、人工衛星、瞬きを同じ対象時刻で更新した後、`request_client_update()`を1回だけ呼ぶ。
@@ -93,12 +93,15 @@ GUI の更新はおおむね次の順で進む。
 
 - `_terrain_foreground_cache_key` / `_terrain_foreground_cache_image`
   - base scene のうち、地形の副稜線、水面、道路夜景、降水、建物アウトラインを透明画像に描いた結果を保持する（`render_terrain_foreground_into_painter`）。
-  - キーは base scene のキーから空色ディスクと雲の画像識別子を除いたもの（`_render_frame_cache_key(include_sky_layers=False)`）とする。空色ディスクや雲だけが更新されたときは再描画せず、base scene の再生成時にこの画像を合成する。
+  - キーは base scene のキーから空色ディスクと雲の画像識別子を除いたもの（`_render_frame_cache_key(include_sky_layers=False)`）とする。空色ディスクや雲だけが更新されたときは再描画せず、base scene の再生成時にこの画像を合成する。snapshot更新では太陽高度に依存する建物の塗りや道路夜景の係数が変わるため、`CelestialData` の識別子が変わって再描画される。
+  - 使うのは通常表示の present 経路だけである。fast-mode の縮小 base scene と `render_current_image()` はこれらの層を直接描く。
   - これらの層は SourceOver だけで描くため、透明画像へ描いてから合成しても直接描画と一致する。4K の実データでは、99% 以上の画素が一致し、2/255 を超える差は水平線付近の約0.02%の画素（最大14/255）にとどまる。半透明の線が重なる箇所の8bit丸め差である。
 - `_frame_cache_key` / `_frame_cache_image`
   - base scene の描画結果を保持する。
   - sky disc、terrain、water、urban outline などの条件が変わると無効になる。
   - `CelestialData` は恒星以外の要素（時刻、惑星、DSO、ガイド線の点列など）の識別子だけをキーに含める（`_celestial_scene_cache_stamp`）。base scene は恒星を描かないため、15秒ごとの恒星再計算で `stars` / `star_time` だけが変わっても、4K で数秒かかる base scene を再描画しない。
+- `_star_surface_cache_key` / `_star_surface_cache_image`
+  - 暗い恒星（`vmag > 4.0`）を縮小サーフェイスに描いた画像を保持する（`_render_cached_star_surface_image`）。キーは恒星表を含む `CelestialData` の識別子、視線中心、geometry、サーフェイスサイズ、恒星の表示設定である。
 - `_present_frame_cache_key` / `_present_frame_cache_image`
   - base scene に、航空機、人工衛星、台風・サイクロンなどの通常オーバーレイを重ねた表示を保持する。
   - 恒星、星座線、恒星ラベルをこの層で描くため、キーに恒星表の識別子（`_star_table_cache_stamp`）を含める。fast-mode の base / present キャッシュも恒星を描くので同様にする。
@@ -142,9 +145,9 @@ present frameが変わらず、tone curve設定も同じなら、hoverやstatus 
 
 `src/zstarview/gui/composite.py` の `SkyCompositorCache` は、sky image と cloud / terrain / glow の合成をまとめて再利用する。
 
-- `invalidate()` で合成結果と glow mask の両方を捨てる。
-- 空色ディスクの単独更新では `invalidate()` を呼ばない。合成キーに空色ディスク画像の `cacheKey()` が入っているため合成結果は自然に作り直され、空色に依存しない glow mask は保持される。
-- glow mask の生成では、方位補間した各列を画素ごとの高度で補間する処理を `searchsorted` によるベクトル化で行う（`_interp_columns_along_altitude`）。以前は画素ごとに `np.interp` を呼んでおり、4K では2枚のマスクで約3.6秒かかっていた。
+- `invalidate()` で合成結果、glow mask、下位の恒星画像キャッシュ（`star_render_cache`）を捨てる。
+- 空色ディスクの単独更新では `invalidate()` を呼ばない。合成キーに空色ディスク画像の `cacheKey()` が入っているため合成結果は自然に作り直され、空色に依存しない glow mask は保持される。snapshot更新、雲の更新、サイズ変更などでは従来どおり `invalidate()` を呼ぶため、glow mask も作り直される。
+- glow mask の生成では、方位補間した各列を画素ごとの高度で補間する処理を `searchsorted` によるベクトル化で行う（`_interp_columns_along_altitude`）。以前は画素ごとに `np.interp` を呼んでおり、4K では2枚のマスクで約3.6秒かかっていた（画面なし環境。変更後は約0.4秒）。
 - `_glow_mask_cache` は夜間光の通常成分を保持する。
 - `_edge_glow_mask_cache` は ridge glow 用の別マスクを保持する。
 - `draw()` は合成キー `comp_key` を作り、同じ条件なら前回の合成結果を使う。
@@ -194,14 +197,24 @@ present-frame 再生成ごとに明るい恒星パス（`vmag <= 4.0`）がこ�
   触れたページだけが実際に確保される。
 - 加算は `float32(float64(canvas) + colour)` とし、従来の `np.add.at` と `canvas[...] += colour`
   （float32 の canvas に float64 の色）の丸めを再現する。2x2 の星は従来どおり4つのオフセットごとに
-  別の作業層へ集計してから canvas へ足す。輪郭・ひし形・瞬きは従来の NumPy 処理のままとし、
-  触れた矩形を `mark_star_rect_numba` で記録する。旧実装との比較（通常・高速・輪郭表示・瞬き・
-  画面端で切れる大きな星・10.5等の53万星）で出力はバイト単位で一致する。
+  別の作業層へ集計してから canvas へ足す。輪郭とひし形は従来の NumPy 処理のままとし、
+  描いた範囲の矩形を `mark_star_rect_numba` で記録する。瞬きは既存画素を暗くするだけなので
+  記録しない。旧実装との比較（通常・高速・輪郭表示・瞬き・画面端で切れる大きな星・10.5等の
+  53万星）で出力はバイト単位で一致する。
 - 4K の明るい星パスは約96ms→約19ms、7等の暗い星サーフェイスは約47ms→約12ms、10.5等は
-  約360ms→約200msになった（画面なし環境）。10.5等で残る時間は、全星の投影（約70ms）と
-  NumPy による前処理である。
+  約360ms→約200msになった（画面なし環境）。下記の位置に依存しない入力の保持を加えた後、
+  10.5等の位置更新ごとの描画は約170msである。残る時間の大半は全星の投影（約70ms）と、
+  画素位置への丸め・はみ出し判定・大きさ別の振り分けといった位置に依存する NumPy 処理である。
 - Numba の初回コンパイル（キャッシュなしで約1.1秒）が最初の描画で GUI を止めないよう、
   ウィンドウ初期化時に `warm_up_star_kernels()` をワーカーで実行する。
+- 位置に依存しない描画入力（等級による選択、B−V色、描画サイズ、明るさ、面積比）は
+  `_star_style_arrays` が保持する（パラメータの組ごとに最大3件。通常は暗い星と明るい星の2件）。入力は星表の
+  `star_index`・`vmag`・`bv`・`size_factor`・`color_factor_base` と、基準サイズ・明るさ倍率・
+  輪郭表示と拡大率・等級の上下限である。15秒ごとの位置更新では星表の配列オブジェクトが
+  作り直されるため、同一性ではなく内容（`np.array_equal`、B−V の NaN は等しいとみなす）で比較する。
+  等級の上限・星の大きさ・明るさは CLI 指定だけで実行中に変わらないため、再計算は起動後の
+  最初の描画と、輪郭表示モードでのウィンドウサイズ変更時に限られる（輪郭の拡大率が円の大きさに
+  従うため）。キャッシュは比較用に入力配列への参照も持つ。10.5等で位置更新1回あたり約27ms短縮した。
 
 表示tickや表示位置を持つ軽量オーバーレイの再描画要求では、`request_client_update()` を使って Qt の repaint を予約する。
 これは worker の sky snapshot 完了通知とは別の経路であり、Qt のイベントループによる要求の

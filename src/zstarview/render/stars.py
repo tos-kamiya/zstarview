@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import math
+import threading
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -27,7 +28,13 @@ from ..astro import (
     resolve_star_names,
     resolve_star_source_ids,
 )
-from ..types import CelestialData, CelestialObject, ScreenGeometry, ViewerData
+from ..types import (
+    CelestialData,
+    CelestialObject,
+    ScreenGeometry,
+    StarsTable,
+    ViewerData,
+)
 from .geometry import (
     _altaz_to_normalized_xy_vectorized,
     _normalized_to_screen_xy_vectorized,
@@ -607,6 +614,129 @@ def collect_visible_named_star_labels(
         )
     return positions
 
+@dataclass(frozen=True)
+class _StarStyleArrays:
+    """Position-independent per-star draw inputs for one star table and style."""
+
+    draw_mask: np.ndarray | None
+    source_index: np.ndarray
+    vmag: np.ndarray
+    size_px: np.ndarray
+    star_colors: np.ndarray
+
+
+@dataclass(frozen=True)
+class _StarStyleCacheEntry:
+    params: tuple
+    inputs: tuple[np.ndarray, ...]
+    arrays: _StarStyleArrays
+
+
+# Faint surface, bright pass, and fast mode each use their own parameters.
+_STAR_STYLE_CACHE_SIZE = 3
+_star_style_cache: list[_StarStyleCacheEntry] = []
+_star_style_cache_lock = threading.Lock()
+
+
+def _same_star_array(cached: np.ndarray, current: np.ndarray) -> bool:
+    if cached is current:
+        return True
+    if cached.shape != current.shape or cached.dtype != current.dtype:
+        return False
+    return bool(np.array_equal(cached, current, equal_nan=cached.dtype.kind == "f"))
+
+
+def _star_style_arrays(
+    stars: StarsTable,
+    *,
+    star_base_radius: float,
+    visibility_boost: float,
+    outline_bright_bodies: bool,
+    outline_render_scale: float,
+    draw_vmag_limit: float | None,
+    draw_vmag_min_exclusive: float | None,
+) -> _StarStyleArrays | None:
+    """Return the selection, size, and colour arrays for ``stars``.
+
+    These depend only on catalogue values (index, magnitude, B-V, size and
+    colour factors) and display settings, not on star positions, so position
+    refreshes that keep the same rows reuse them. Star tables are rebuilt on
+    every refresh, so the inputs are compared by content.
+    Returns ``None`` when no star passes the magnitude selection.
+    """
+    params = (
+        float(star_base_radius),
+        float(visibility_boost),
+        bool(outline_bright_bodies),
+        float(outline_render_scale),
+        None if draw_vmag_limit is None else float(draw_vmag_limit),
+        None if draw_vmag_min_exclusive is None else float(draw_vmag_min_exclusive),
+    )
+    inputs = (
+        stars["star_index"],
+        stars["vmag"],
+        stars["bv"],
+        stars["size_factor"],
+        stars["color_factor_base"],
+    )
+    with _star_style_cache_lock:
+        for position, entry in enumerate(_star_style_cache):
+            if entry.params == params and all(
+                _same_star_array(cached, current)
+                for cached, current in zip(entry.inputs, inputs)
+            ):
+                _star_style_cache.insert(0, _star_style_cache.pop(position))
+                return entry.arrays
+
+    draw_mask: np.ndarray | None = None
+    if draw_vmag_limit is not None:
+        draw_mask = stars["vmag"] <= float(draw_vmag_limit)
+        if draw_vmag_min_exclusive is not None:
+            draw_mask &= stars["vmag"] > float(draw_vmag_min_exclusive)
+        if not np.any(draw_mask):
+            return None
+        source_index = stars["star_index"][draw_mask]
+        vmag = stars["vmag"][draw_mask]
+        bv = stars["bv"][draw_mask]
+        size_factor = stars["size_factor"][draw_mask]
+        color_factor_base = stars["color_factor_base"][draw_mask]
+    else:
+        source_index = stars["star_index"]
+        vmag = stars["vmag"]
+        bv = stars["bv"]
+        size_factor = stars["size_factor"]
+        color_factor_base = stars["color_factor_base"]
+
+    bv_clamped = np.nan_to_num(bv, nan=0.45)
+    rgb_colors = bv_to_rgb_vectorized(bv_clamped).astype(np.float32)
+
+    # `star_base_radius` is defined as the apparent square size of a 2nd-magnitude star.
+    max_size = max(12.0, float(max(1.0, star_base_radius)))
+    size_float = float(star_base_radius) * _MAG2_TO_MAG1_SIZE_SCALE * size_factor
+    if outline_bright_bodies:
+        size_float *= outline_render_scale
+    size_px = np.clip(np.round(size_float), 1, int(max_size)).astype(int)
+
+    color_factor = np.clip(0.15 + 0.85 * color_factor_base, 0.0, 1.0) * visibility_boost
+    color_factor = np.clip(color_factor, 0.0, 1.0)
+    drawn_area = np.maximum(1.0, size_px.astype(float) ** 2)
+    expected_area = size_float**2
+    area_ratio = np.clip(expected_area / drawn_area, 0.0, 1.0)
+    star_colors = rgb_colors * color_factor[:, None] * area_ratio[:, None]
+
+    arrays = _StarStyleArrays(
+        draw_mask=draw_mask,
+        source_index=source_index,
+        vmag=vmag,
+        size_px=size_px,
+        star_colors=np.ascontiguousarray(star_colors, dtype=np.float64),
+    )
+    with _star_style_cache_lock:
+        _star_style_cache.insert(0, _StarStyleCacheEntry(params, inputs, arrays))
+        del _star_style_cache[_STAR_STYLE_CACHE_SIZE:]
+    return arrays
+
+
 def warm_up_star_kernels() -> None:
     """Compile (or load from the Numba cache) the star canvas kernels.
 
@@ -735,27 +865,27 @@ def _draw_stars_render(
             painter.restore()
             return
 
-    if draw_vmag_limit is not None:
-        draw_mask = stars["vmag"] <= float(draw_vmag_limit)
-        if draw_vmag_min_exclusive is not None:
-            draw_mask &= stars["vmag"] > float(draw_vmag_min_exclusive)
-        if not np.any(draw_mask):
-            return
-        source_index = stars["star_index"][draw_mask]
-        alt = stars["alt"][draw_mask]
-        az = stars["az"][draw_mask]
-        vmag = stars["vmag"][draw_mask]
-        bv = stars["bv"][draw_mask]
-        size_factor = stars["size_factor"][draw_mask]
-        color_factor_base = stars["color_factor_base"][draw_mask]
+    style_arrays = _star_style_arrays(
+        stars,
+        star_base_radius=star_base_radius,
+        visibility_boost=visibility_boost,
+        outline_bright_bodies=outline_bright_bodies,
+        outline_render_scale=outline_render_scale,
+        draw_vmag_limit=draw_vmag_limit,
+        draw_vmag_min_exclusive=draw_vmag_min_exclusive,
+    )
+    if style_arrays is None:
+        return
+    source_index = style_arrays.source_index
+    vmag = style_arrays.vmag
+    size_px = style_arrays.size_px
+    star_colors = style_arrays.star_colors
+    if style_arrays.draw_mask is not None:
+        alt = stars["alt"][style_arrays.draw_mask]
+        az = stars["az"][style_arrays.draw_mask]
     else:
-        source_index = stars["star_index"]
         alt = stars["alt"]
         az = stars["az"]
-        vmag = stars["vmag"]
-        bv = stars["bv"]
-        size_factor = stars["size_factor"]
-        color_factor_base = stars["color_factor_base"]
 
     # Convert directions to pixel centers.
     nx, ny = _altaz_to_normalized_xy_vectorized(
@@ -771,23 +901,6 @@ def _draw_stars_render(
         if len(positions) != len(alt):
             raise ValueError("screen_positions must match rendered star rows")
         x, y = positions[:, 0], positions[:, 1]
-
-    bv_clamped = np.nan_to_num(bv, nan=0.45)
-    rgb_colors = bv_to_rgb_vectorized(bv_clamped).astype(np.float32)
-
-    # `star_base_radius` is defined as the apparent square size of a 2nd-magnitude star.
-    max_size = max(12.0, float(max(1.0, star_base_radius)))
-    size_float = float(star_base_radius) * _MAG2_TO_MAG1_SIZE_SCALE * size_factor
-    if outline_bright_bodies:
-        size_float *= outline_render_scale
-    size_px = np.clip(np.round(size_float), 1, int(max_size)).astype(int)
-
-    color_factor = np.clip(0.15 + 0.85 * color_factor_base, 0.0, 1.0) * visibility_boost
-    color_factor = np.clip(color_factor, 0.0, 1.0)
-    drawn_area = np.maximum(1.0, size_px.astype(float) ** 2)
-    expected_area = size_float**2
-    area_ratio = np.clip(expected_area / drawn_area, 0.0, 1.0)
-    star_colors = rgb_colors * color_factor[:, None] * area_ratio[:, None]
 
     # np.zeros/np.empty map lazily allocated pages, so only the pages stars
     # touch cost anything. ``mark``/``touched``/``touched_count`` record the
@@ -833,8 +946,6 @@ def _draw_stars_render(
     else:
         size3_to_6_mask = valid_base & (size_px >= 3) & (size_px <= 6) & (~bright_outline_mask)
         outline_mask = valid_base & (size_px >= 7) & (~bright_outline_mask)
-    star_colors = np.ascontiguousarray(star_colors, dtype=np.float64)
-
     def _int64(values: np.ndarray) -> np.ndarray:
         return np.ascontiguousarray(values, dtype=np.int64)
 
