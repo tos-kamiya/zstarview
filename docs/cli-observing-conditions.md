@@ -11,8 +11,9 @@
 | `--datetime "YYYY-MM-DD HH[:MM[:SS]] [TZ]"` | Specify an absolute date/time. Time may be given as `HH`, `HH:MM`, or `HH:MM:SS`. If no TZ is specified, UTC is assumed. \*1 | |
 | `-Z`, `--view-center-az VIEW_CENTER_AZ` | Viewing azimuth (degrees or compass points). | `180` |
 | `-A`, `--view-center-alt VIEW_CENTER_ALT` | Viewing altitude angle (90=zenith, 0=horizon). | `5` |
-| `--edge-fov-deg DEGREES` | Projection scale for the window edge. `90` means the window edge corresponds to `90°` from the view center. | `90` |
-| `--content-fov-deg DEGREES` | Shared overscan content FOV for all layers. The window edge still corresponds to `90°` from the view center; values above `90` let sky/cloud/background content extend beyond the window edge and reduce empty corner regions. Allowed range: `90`–`127`. | `115` |
+| `--edge-fov-deg DEGREES` | Angular distance corresponding to the projection radius. Allowed range is 30°–135°. | `90` |
+| `-v`, `--vertical-fov-deg DEGREES\|auto` | Angular distance from the view center to the top midpoint in wide viewports. The value must be at least 30° and at most `--edge-fov-deg`. Use `auto` to follow `--edge-fov-deg`. | `auto` |
+| `--content-fov-deg DEGREES` | Angular distance over which drawing content is retained. Allowed range is 30°–160°, and the value must be at least `--edge-fov-deg`. Some rendering paths cap this angle at 127°. | `--edge-fov-deg` + 25° |
 | `--height-add-m METERS` | Additional height above the active observation base in meters. This replaces the default add height of `1.7` meters, which assumes a typical standing observer height. For tower and mountain viewpoints, the viewpoint's own height/elevation remains separate from this value. | `1.7` |
 | `-B`, `--use-building-top` | Use a nearby building top as the active observation base when one is found within about 5 meters of the resolved location. | off |
 
@@ -31,6 +32,10 @@ Examples: `-Z E`, `-Z ne`, `-Z SSW` (202.5°).
 (Compass mapping: 0=N, 90=E, 180=S, 270=W; accepts N, NNE, NE, ENE, E, ESE, SE, SSE, S, SSW, SW, WSW, W, WNW, NW, NNW.)
 
 While resizing the window, the same simplified viewport-interaction mode is used so that the view stays responsive.
+
+#### Vertical field of view and window aspect ratio
+
+With `zstarview -A 5 -v 60`, the top midpoint of a wide viewport corresponds to an altitude of 65°. With the default 90° edge angle and a window size that is neither specified nor restored, the viewer starts at 600×400. After resizing, **Restore Aspect Ratio** returns to the proportions set by the viewing angles. You can also set the angle under **View → Vertical FOV** in the startup dialog.
 
 #### About `--place`
 
