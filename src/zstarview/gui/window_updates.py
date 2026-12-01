@@ -123,8 +123,18 @@ class SkyWindowUpdatesMixin(
             Time(next_even_second, format="unix")
         )
 
+        if self._schedule_sky_refresh(now_utc, busy=background_updates_busy):
+            return
+        if self._schedule_source_refresh(now_utc, busy=background_updates_busy):
+            return
+        self._schedule_overlay_projection()
+
+    def _schedule_sky_refresh(self, now_utc: datetime, *, busy: bool) -> bool:
+        if busy:
+            return False
+
         sky_next_refresh = self.state.sky_next_refresh_utc
-        if not background_updates_busy and self.state.sky_update_pending:
+        if self.state.sky_update_pending:
             started = self.start_background_sky_data_update(
                 star_vmag_limit=self.state.pending_star_vmag_limit,
                 reason="scheduler",
@@ -136,11 +146,10 @@ class SkyWindowUpdatesMixin(
                 self.state.sky_next_refresh_utc = now_utc + timedelta(
                     seconds=self.sky_update_interval
                 )
-                return
+                return True
 
         if (
-            not background_updates_busy
-            and isinstance(sky_next_refresh, datetime)
+            isinstance(sky_next_refresh, datetime)
             and now_utc >= sky_next_refresh
         ):
             started = self.start_background_sky_data_update(
@@ -151,7 +160,7 @@ class SkyWindowUpdatesMixin(
                 self.state.sky_next_refresh_utc = now_utc + timedelta(
                     seconds=self.sky_update_interval
                 )
-                return
+                return True
 
         sky_disc_next_refresh = self.state.sky_disc_next_refresh_utc
         star_next_refresh = self.state.star_next_refresh_utc
@@ -164,7 +173,7 @@ class SkyWindowUpdatesMixin(
             and isinstance(star_next_refresh, datetime)
             and now_utc >= star_next_refresh
         )
-        if not background_updates_busy and (sky_disc_due or star_due):
+        if sky_disc_due or star_due:
             # A due sky disc always carries a star refresh, and a star refresh
             # absorbs a sky disc that falls due within the same second, so the
             # equal twilight cadences share one request and one repaint.
@@ -187,12 +196,18 @@ class SkyWindowUpdatesMixin(
                     self.state.star_next_refresh_utc = now_utc + timedelta(
                         seconds=self._star_refresh_interval()
                     )
-                return
+                return True
+
+        return False
+
+    def _schedule_source_refresh(self, now_utc: datetime, *, busy: bool) -> bool:
+        """Handle due source updates, including jobs that still combine fetch and projection."""
+        if busy:
+            return False
 
         persistent_next_refresh = self.state.persistent_search_next_refresh_utc
         if (
-            not background_updates_busy
-            and isinstance(persistent_next_refresh, datetime)
+            isinstance(persistent_next_refresh, datetime)
             and now_utc >= persistent_next_refresh
         ):
             started = self._start_persistent_search_refresh(reason="scheduler")
@@ -200,12 +215,11 @@ class SkyWindowUpdatesMixin(
                 self.state.persistent_search_next_refresh_utc = (
                     persistent_next_refresh + timedelta(hours=1)
                 )
-                return
+                return True
 
         cloud_next_refresh = self.state.cloud_next_refresh_utc
         if (
-            not background_updates_busy
-            and isinstance(cloud_next_refresh, datetime)
+            isinstance(cloud_next_refresh, datetime)
             and now_utc >= cloud_next_refresh
             and self._cloud_layer_enabled()
         ):
@@ -215,30 +229,28 @@ class SkyWindowUpdatesMixin(
                 else self._cloud_controller
             )
             if controller is None or controller.has_in_flight_update():
-                return
+                return True
             self.start_background_cloud_update(reason="scheduler")
             if controller.has_in_flight_update():
                 self.state.cloud_next_refresh_utc = now_utc + timedelta(
                     seconds=CLOUD_UPDATE_INTERVAL
                 )
-                return
+                return True
 
         precipitation_next_refresh = getattr(
             self.state, "precipitation_next_refresh_utc", None
         )
         if (
-            not background_updates_busy
-            and self._precipitation_layer_enabled()
+            self._precipitation_layer_enabled()
             and isinstance(precipitation_next_refresh, datetime)
             and now_utc >= precipitation_next_refresh
         ):
             if self.start_background_precipitation_update(reason="scheduler"):
-                return
+                return True
 
         satellite_next_refresh = self.state.satellite_next_refresh_utc
         if (
-            not background_updates_busy
-            and self._satellite_layer_enabled()
+            self._satellite_layer_enabled()
             and isinstance(satellite_next_refresh, datetime)
             and now_utc >= satellite_next_refresh
         ):
@@ -247,12 +259,11 @@ class SkyWindowUpdatesMixin(
                 self.state.satellite_next_refresh_utc = now_utc + timedelta(
                     seconds=SATELLITE_POSITION_REFRESH_INTERVAL_SECONDS
                 )
-                return
+                return True
 
         aircraft_next_refresh = self.state.aircraft_next_refresh_utc
         if (
-            not background_updates_busy
-            and self._aircraft_layer_enabled()
+            self._aircraft_layer_enabled()
             and isinstance(aircraft_next_refresh, datetime)
             and now_utc >= aircraft_next_refresh
         ):
@@ -261,25 +272,23 @@ class SkyWindowUpdatesMixin(
                 self.state.aircraft_next_refresh_utc = now_utc + timedelta(
                     seconds=AIRCRAFT_PREDICTION_REFRESH_INTERVAL_SECONDS
                 )
-                return
+                return True
 
         meteor_next_refresh = getattr(self.state, "meteor_next_refresh_utc", None)
         if (
-            not background_updates_busy
-            and float(getattr(self, "meteor_opacity", 0.0)) > 0.0
+            float(getattr(self, "meteor_opacity", 0.0)) > 0.0
             and isinstance(meteor_next_refresh, datetime)
             and now_utc >= meteor_next_refresh
         ):
             if self.start_background_meteor_update(reason="scheduler"):
                 self.state.meteor_next_refresh_utc = now_utc + timedelta(hours=1)
-                return
+                return True
 
         cyclone_state = self.tropical_cyclone_state
         cyclone_next_check = cyclone_state.next_check_utc
         cyclone_next_refresh = cyclone_state.next_refresh_utc
         if (
-            not background_updates_busy
-            and self._tropical_cyclone_layer_enabled()
+            self._tropical_cyclone_layer_enabled()
             and (
                 (
                     isinstance(cyclone_next_refresh, datetime)
@@ -300,8 +309,11 @@ class SkyWindowUpdatesMixin(
                     reason="scheduler"
                 )
                 if started:
-                    return
+                    return True
 
+        return False
+
+    def _schedule_overlay_projection(self) -> None:
         # Lowest-priority idle work for overlays that are not part of the display tick.
         if (
             self._tropical_cyclone_layer_enabled()
