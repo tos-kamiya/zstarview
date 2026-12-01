@@ -16,7 +16,10 @@ from ..cloud_voxel_style import (
     CloudVoxelMarkStyle,
     render_cloud_voxel_image,
 )
-from ..geosatellite.pipeline import run_geo_satellite_pipeline
+from ..geosatellite.pipeline import (
+    fetch_geo_satellite_source,
+    project_geo_satellite_source,
+)
 from .application_services import ApplicationServices, wait_for_gui_futures
 
 logger = logging.getLogger(__name__)
@@ -181,39 +184,39 @@ class GeoSatelliteController(QObject):
         moon_altaz_phase: tuple[float, float, float] | None = None,
     ) -> None:
         next_req: dict[str, object] | None = None
+        source_acquired = False
         try:
             logger.info("Fetching Geo-satellite data (%s)...", reason)
-
-            def _status_callback(stage: str, payload: dict[str, object]) -> None:
-                with self._lock:
-                    is_latest = not self._stopping and request_id == self._latest_request_id
-                if not is_latest:
-                    return
-                if stage == "projecting":
-                    download = payload.get("download")
-                    captured_at_utc = payload.get("captured_at_utc")
-                    fetched_at_utc = payload.get("fetched_at_utc")
-                    self.geo_source_ready.emit(
-                        {
-                            "download": download,
-                            "captured_at_utc": captured_at_utc,
-                            "fetched_at_utc": fetched_at_utc,
-                            "refreshed_at_utc": datetime.now(timezone.utc),
-                            "banner": "Geo-sat + Projecting",
-                            "historical": historical,
-                        }
-                    )
+            download = fetch_geo_satellite_source(
+                target_time_utc=target_time_utc,
+                historical=historical,
+            )
+            source_acquired = True
+            with self._lock:
+                is_latest = not self._stopping and request_id == self._latest_request_id
+            if is_latest:
+                self.geo_source_ready.emit(
+                    {
+                        "download": download,
+                        "captured_at_utc": download.captured_at_utc,
+                        "fetched_at_utc": download.fetched_at_utc,
+                        "refreshed_at_utc": datetime.now(timezone.utc),
+                        "banner": "Geo-sat + Projecting",
+                        "historical": historical,
+                    }
+                )
 
             with self._services.native_work_lock:
-                result = run_geo_satellite_pipeline(
+                with self._lock:
+                    if self._stopping or request_id != self._latest_request_id:
+                        return
+                result = project_geo_satellite_source(
+                    download,
                     observer_lat=observer_lat,
                     observer_lon=observer_lon,
                     alt=alt,
                     az=az,
                     fov_deg=fov_deg,
-                    target_time_utc=target_time_utc,
-                    historical=historical,
-                    status_callback=_status_callback,
                 )
 
             if result.voxel_source is None:
@@ -278,6 +281,7 @@ class GeoSatelliteController(QObject):
                         if historical
                         else "Geo-sat + error",
                         "historical": historical,
+                        "source_acquired": source_acquired,
                     }
                 )
         finally:

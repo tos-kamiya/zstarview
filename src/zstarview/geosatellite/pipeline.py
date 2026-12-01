@@ -191,8 +191,6 @@ def run_geo_satellite_pipeline(
     status_callback: GeoSatelliteStatusCallback | None = None,
 ) -> GeoSatellitePipelineResult:
     """Run the experimental Geo-satellite workflow end to end."""
-    purge_intermediate_cache()
-    cleanup_geo_satellite_history()
     if status_callback is not None:
         status_callback(
             "downloading",
@@ -202,6 +200,49 @@ def run_geo_satellite_pipeline(
                 "observer_lon": float(observer_lon),
             },
         )
+    download = fetch_geo_satellite_source(
+        kind=kind,
+        raw_png=raw_png,
+        download_time_utc=download_time_utc,
+        target_time_utc=target_time_utc,
+        historical=historical,
+    )
+    if status_callback is not None:
+        status_callback(
+            "projecting",
+            {
+                "download": download,
+                "captured_at_utc": download.captured_at_utc,
+                "fetched_at_utc": download.fetched_at_utc,
+                "kind": kind,
+            },
+        )
+
+    return project_geo_satellite_source(
+        download,
+        observer_lat=observer_lat,
+        observer_lon=observer_lon,
+        alt=alt,
+        az=az,
+        fov_deg=fov_deg,
+        cloud_height_km=cloud_height_km,
+        radius_px=radius_px,
+        mask_path=mask_path,
+        grid_npz=grid_npz,
+    )
+
+
+def fetch_geo_satellite_source(
+    *,
+    kind: GeoSatelliteKind = "infrared",
+    raw_png: bytes | None = None,
+    download_time_utc: dt.datetime | None = None,
+    target_time_utc: dt.datetime | None = None,
+    historical: bool = False,
+) -> GeoSatelliteDownloadResult:
+    """Resolve and cache the original satellite image."""
+    purge_intermediate_cache()
+    cleanup_geo_satellite_history()
     if raw_png is None:
         if historical:
             if target_time_utc is None:
@@ -245,17 +286,24 @@ def run_geo_satellite_pipeline(
             content_type="image/png",
         )
 
-    if status_callback is not None:
-        status_callback(
-            "projecting",
-            {
-                "download": download,
-                "captured_at_utc": download.captured_at_utc,
-                "fetched_at_utc": download.fetched_at_utc,
-                "kind": kind,
-            },
-        )
+    return download
 
+
+def project_geo_satellite_source(
+    download: GeoSatelliteDownloadResult,
+    *,
+    observer_lat: float,
+    observer_lon: float,
+    alt: float,
+    az: float,
+    fov_deg: float,
+    cloud_height_km: float = DEFAULT_CLOUD_HEIGHT_KM,
+    radius_px: int = DEFAULT_RENDER_RADIUS_PX,
+    mask_path: Path | None = Path(GEOSATELLITE_GRAY_COMMON_MASK_FILE),
+    grid_npz: Path = DEFAULT_GRID_NPZ,
+) -> GeoSatellitePipelineResult:
+    """Build projected products from an already acquired image."""
+    kind = download.kind
     raw_digest = compute_digest(download.png_bytes)
     mask_image = _load_mask_image(mask_path)
     mask_digest = _mask_digest(mask_image)

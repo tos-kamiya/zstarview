@@ -78,3 +78,21 @@ def test_hidden_geo_image_is_not_rendered() -> None:
     assert SkyWindowRenderCacheMixin._render_cloud_image(owner) is None
     geo_state.clear_data()
     assert geo_state.image_hidden_until_reprojected is False
+
+
+def test_geo_source_reserves_refresh_before_projection() -> None:
+    owner = _owner((20.0, 90.0))
+    payload = _payload(20.0, 90.0)
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
+    deadline = owner.state.cloud_next_refresh_utc
+
+    assert deadline is not None
+    assert deadline > T
+
+    SkyWindowCloudUpdatesMixin._on_geosatellite_failed(
+        owner, {"banner": "projection failed", "source_acquired": True}
+    )
+    assert owner.state.cloud_next_refresh_utc == deadline
+
+    SkyWindowCloudUpdatesMixin._on_geosatellite_ready(owner, payload)
+    assert owner.state.cloud_next_refresh_utc == deadline

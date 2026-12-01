@@ -205,6 +205,15 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             banner_text=banner or "Geo-sat + Projecting",
             current_source="Geo-sat",
         )
+        observation = payload.get("captured_at_utc")
+        if not isinstance(observation, datetime):
+            observation = payload.get("fetched_at_utc")
+        delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
+            observed_at=observation if isinstance(observation, datetime) else None,
+            completed_at=refreshed_at,
+            source="geo-satellite:" + str(getattr(payload.get("download"), "kind", "infrared")),
+        )
+        self.state.cloud_next_refresh_utc = refreshed_at + timedelta(seconds=delay)
         self.state.cloud_projection_next_refresh_utc = None
 
     def _on_geosatellite_ready(self, payload: dict) -> None:
@@ -246,20 +255,6 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             captured_at_utc=captured_at_utc,
             fetched_at_utc=fetched_at_utc,
         )
-        refreshed_at_utc = payload.get("refreshed_at_utc")
-        if not isinstance(refreshed_at_utc, datetime):
-            refreshed_at_utc = datetime.now(timezone.utc)
-        observation = payload.get("captured_at_utc")
-        if not isinstance(observation, datetime):
-            observation = payload.get("time_utc")
-        delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
-            observed_at=observation if isinstance(observation, datetime) else None,
-            completed_at=refreshed_at_utc,
-            source="geo-satellite:" + str(getattr(payload.get("meta"), "product", "infrared")),
-        )
-        self.state.cloud_next_refresh_utc = refreshed_at_utc + timedelta(
-            seconds=delay
-        )
         self.state.cloud_projection_next_refresh_utc = None
         self._compositor.invalidate()
         if self.state.interaction_mode:
@@ -288,9 +283,10 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         banner = str(payload.get("banner", "")).strip()
         if banner:
             self.geosatellite_state.set_error_banner(banner)
-        self.state.cloud_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
-            seconds=CLOUD_UPDATE_INTERVAL
-        )
+        if not payload.get("source_acquired"):
+            self.state.cloud_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
+                seconds=CLOUD_UPDATE_INTERVAL
+            )
         self.state.cloud_projection_next_refresh_utc = None
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True

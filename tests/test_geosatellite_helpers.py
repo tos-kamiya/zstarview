@@ -369,22 +369,17 @@ def test_geosatellite_controller_emits_progress_and_result(monkeypatch: pytest.M
     controller.geo_ready.connect(lambda payload: events.append(("ready", payload)))
     controller.geo_failed.connect(lambda payload: events.append(("failed", payload)))
 
-    def fake_pipeline(*, status_callback=None, **kwargs):
-        download = SimpleNamespace(
+    def fake_fetch(**_kwargs):
+        assert not services.native_work_lock.locked()
+        return SimpleNamespace(
             captured_at_utc=dt.datetime(2026, 5, 26, 9, 30, tzinfo=dt.timezone.utc),
             fetched_at_utc=dt.datetime(2026, 5, 26, 9, 31, tzinfo=dt.timezone.utc),
             kind="infrared",
         )
-        if status_callback is not None:
-            status_callback("downloading", {"kind": "infrared"})
-            status_callback(
-                "projecting",
-                {
-                    "download": download,
-                    "captured_at_utc": download.captured_at_utc,
-                    "fetched_at_utc": download.fetched_at_utc,
-                },
-            )
+
+    def fake_projection(download, **_kwargs):
+        assert services.native_work_lock.locked()
+        assert [name for name, _payload in events] == ["started", "source"]
         return SimpleNamespace(
             download=download,
             intermediate=SimpleNamespace(raw_digest="ab" * 32),
@@ -395,7 +390,8 @@ def test_geosatellite_controller_emits_progress_and_result(monkeypatch: pytest.M
             ),
         )
 
-    monkeypatch.setattr(geo_ctl, "run_geo_satellite_pipeline", fake_pipeline)
+    monkeypatch.setattr(geo_ctl, "fetch_geo_satellite_source", fake_fetch)
+    monkeypatch.setattr(geo_ctl, "project_geo_satellite_source", fake_projection)
     monkeypatch.setattr(
         geo_ctl,
         "render_cloud_voxel_image",
