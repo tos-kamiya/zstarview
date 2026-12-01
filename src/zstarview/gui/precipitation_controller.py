@@ -55,7 +55,8 @@ class PrecipitationController(QObject):
             snapshot = source.data
             if key == cached_key and precipitation_snapshot_is_fresh(snapshot, now_utc=now):
                 if reason == "toggle-on":
-                    self.project(snapshot=snapshot, viewer_data=viewer_data)
+                    # Let the window schedule projection under its usual gating.
+                    self.precipitation_source_ready.emit(source)
                 return False
         self.precipitation_started.emit({"reason": reason})
         future: Future[None] = Future()
@@ -86,48 +87,50 @@ class PrecipitationController(QObject):
             self.precipitation_source_ready.emit(source)
 
     def project_cached(self, *, viewer_data: ViewerData) -> None:
+        """Project the cached source when it was fetched for this viewer's area."""
         cached_source = self._cached_source
-        if cached_source is not None:
-            self.project(snapshot=cached_source[1].data, viewer_data=viewer_data)
-
-    def project(self, *, snapshot: PrecipitationSnapshot, viewer_data: ViewerData) -> None:
-        if self._stopping:
+        if self._stopping or cached_source is None:
             return
-        if self.projection_is_current(snapshot, viewer_data, viewer_data):
-            self._services.submit(self._project, snapshot, viewer_data)
+        cached_key, source = cached_source
+        samples = generate_precipitation_request_samples(
+            viewer_data.lat_deg, viewer_data.lon_deg
+        )
+        if precipitation_cache_key(samples) == cached_key:
+            self._services.submit(self._project, source, viewer_data)
 
     def projection_is_current(
-        self,
-        snapshot: PrecipitationSnapshot,
-        projected_viewer: ViewerData,
-        current_viewer: ViewerData,
+        self, projection_key: OverlayProjectionKey, viewer_data: ViewerData
     ) -> bool:
         cached_source = self._cached_source
-        if cached_source is None or _projection_key(
-            snapshot, projected_viewer
-        ) != _projection_key(cached_source[1].data, current_viewer):
-            return False
-        samples = generate_precipitation_request_samples(
-            current_viewer.lat_deg, current_viewer.lon_deg
+        return cached_source is not None and projection_key == _projection_key(
+            cached_source[1], viewer_data
         )
-        return precipitation_cache_key(samples) == cached_source[0]
 
     def _project(
-        self, snapshot: PrecipitationSnapshot, viewer_data: ViewerData
+        self, source: OverlaySource[PrecipitationSnapshot], viewer_data: ViewerData
     ) -> None:
-        payload = {"snapshot": snapshot, "viewer_data": viewer_data}
+        projection_key = _projection_key(source, viewer_data)
         try:
             with self._services.native_work_lock:
                 cached_source = self._cached_source
-                if self._stopping or cached_source is None or snapshot is not cached_source[1].data:
+                # Drop work for a source replaced while this task was queued.
+                if self._stopping or cached_source is None or source is not cached_source[1]:
                     return
-                columns = project_precipitation_columns(snapshot, viewer_data)
+                columns = project_precipitation_columns(source.data, viewer_data)
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             if not self._stopping:
-                self.precipitation_projection_failed.emit({**payload, "error": str(exc)})
+                self.precipitation_projection_failed.emit(
+                    {"projection_key": projection_key, "error": str(exc)}
+                )
             return
         if not self._stopping:
-            self.precipitation_ready.emit({**payload, "columns": columns})
+            self.precipitation_ready.emit(
+                {
+                    "source_snapshot": source,
+                    "projection_key": projection_key,
+                    "columns": columns,
+                }
+            )
 
     def _finished(self, future: Future[None]) -> None:
         if self._stopping:
@@ -139,9 +142,10 @@ class PrecipitationController(QObject):
 
 
 def _projection_key(
-    snapshot: PrecipitationSnapshot, viewer: ViewerData
+    source: OverlaySource[PrecipitationSnapshot], viewer: ViewerData
 ) -> OverlayProjectionKey:
+    # OverlaySource compares by identity, so a refetch always changes the key.
     return OverlayProjectionKey(
-        id(snapshot),
+        source,
         (viewer.location, viewer.observer_height_m, viewer.ground_elevation_m),
     )

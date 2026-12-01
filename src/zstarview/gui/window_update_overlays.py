@@ -668,7 +668,7 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
             and self._precipitation_layer_enabled()
             and controller is not None
             and controller.projection_is_current(
-                payload["snapshot"], payload["viewer_data"], self.viewer_data
+                payload["projection_key"], self.viewer_data
             )
         )
 
@@ -676,7 +676,8 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         if not self._precipitation_projection_is_current(payload):
             return
         self.state.precipitation_columns = list(payload["columns"])
-        first_value = payload["snapshot"].values[0]
+        source: OverlaySource[PrecipitationSnapshot] = payload["source_snapshot"]
+        first_value = source.data.values[0]
         self.precipitation_forecast_time_utc = first_value.forecast_time_utc
         self.precipitation_interval_seconds = first_value.interval_seconds
         self.precipitation_status = "ready"

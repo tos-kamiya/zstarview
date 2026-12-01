@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from concurrent.futures import Future
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, TypeVar, cast
@@ -566,9 +568,83 @@ def test_precipitation_source_survives_projection_failure(monkeypatch) -> None:
         assert sources[0].refreshed_at_utc == now
         assert not failures
 
-        controller._project(snapshot, viewer)
+        controller._project(sources[0], viewer)
 
         assert len(failures) == 1
-        assert controller.projection_is_current(snapshot, viewer, viewer)
+        assert controller.projection_is_current(failures[0]["projection_key"], viewer)
     finally:
         services.shutdown()
+
+
+def test_precipitation_toggle_on_reuses_source_through_window_gating(monkeypatch) -> None:
+    now = datetime.now(timezone.utc)
+    viewer = ViewerData(location=(35.0, 139.0), timezone_name="UTC", city_name="Test")
+    samples = generate_precipitation_request_samples(viewer.lat_deg, viewer.lon_deg)
+    snapshot = PrecipitationSnapshot(samples=samples, values=(), fetched_at_utc=now)
+    monkeypatch.setattr(
+        precipitation_controller, "fetch_open_meteo_precipitation",
+        lambda *_args, **_kwargs: snapshot,
+    )
+    monkeypatch.setattr(
+        precipitation_controller, "precipitation_snapshot_is_fresh",
+        lambda *_args, **_kwargs: True,
+    )
+    submitted: list[object] = []
+    services = SimpleNamespace(submit=lambda *args: submitted.append(args))
+    controller = precipitation_controller.PrecipitationController(
+        services=services  # type: ignore[arg-type]
+    )
+    sources: list[OverlaySource[PrecipitationSnapshot]] = []
+    controller.precipitation_source_ready.connect(sources.append)
+    controller._run(Future(), samples, precipitation_cache_key(samples), now)
+
+    assert controller.update(viewer_data=viewer, reason="toggle-on") is False
+
+    assert len(sources) == 2
+    assert sources[1] is sources[0]
+    assert submitted == []
+
+
+def test_precipitation_projection_key_tracks_source_and_viewer(monkeypatch) -> None:
+    now = datetime.now(timezone.utc)
+    viewer = ViewerData(location=(35.0, 139.0), timezone_name="UTC", city_name="Test")
+    far_viewer = ViewerData(location=(-33.9, 151.2), timezone_name="UTC", city_name="Far")
+    samples = generate_precipitation_request_samples(viewer.lat_deg, viewer.lon_deg)
+    snapshot = PrecipitationSnapshot(samples=samples, values=(), fetched_at_utc=now)
+    monkeypatch.setattr(
+        precipitation_controller, "fetch_open_meteo_precipitation",
+        lambda *_args, **_kwargs: snapshot,
+    )
+    monkeypatch.setattr(
+        precipitation_controller, "project_precipitation_columns",
+        lambda *_args: [],
+    )
+    submitted: list[tuple] = []
+    services = SimpleNamespace(
+        submit=lambda *args: submitted.append(args),
+        native_work_lock=threading.Lock(),
+    )
+    controller = precipitation_controller.PrecipitationController(
+        services=services  # type: ignore[arg-type]
+    )
+    ready: list[dict] = []
+    controller.precipitation_ready.connect(ready.append)
+    key = precipitation_cache_key(samples)
+    controller._run(Future(), samples, key, now)
+
+    controller.project_cached(viewer_data=far_viewer)
+    assert submitted == []
+
+    controller.project_cached(viewer_data=viewer)
+    assert len(submitted) == 1
+    _target, source, projected_viewer = submitted[0]
+    controller._project(source, projected_viewer)
+    projection_key = ready[0]["projection_key"]
+    assert ready[0]["source_snapshot"] is source
+    assert controller.projection_is_current(projection_key, viewer)
+    assert not controller.projection_is_current(
+        projection_key, replace(viewer, observer_height_m=10.0)
+    )
+
+    controller._run(Future(), samples, key, now)
+    assert not controller.projection_is_current(projection_key, viewer)
