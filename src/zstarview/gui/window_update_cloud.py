@@ -17,6 +17,7 @@ from .cloud_state import CloudImageState
 from .geosatellite_state import GeoSatelliteState
 from .overlay_source import OverlaySource
 from .window_shared_state import SkyWindowSharedState
+from .window_state import SkyWindowState
 from .window_update_common import (
     _CloudProjectionUpdateOwner,
     _request_cloud_projection_update,
@@ -29,10 +30,12 @@ def _source_refresh_not_due(due: datetime | None) -> bool:
     return due is not None and datetime.now(timezone.utc) < due
 
 
-def _postpone_source_refresh_due(
-    state: CloudImageState | GeoSatelliteState, retry_at: datetime
+def _schedule_source_retry(
+    window_state: SkyWindowState, state: CloudImageState | GeoSatelliteState
 ) -> None:
-    """Keep reusing the held source until the scheduled retry after a failure."""
+    """Retry a failed source fetch later, reusing the held source until then."""
+    retry_at = datetime.now(timezone.utc) + timedelta(seconds=CLOUD_UPDATE_INTERVAL)
+    window_state.cloud_next_refresh_utc = retry_at
     if state.source_refresh_due_utc is not None:
         state.source_refresh_due_utc = max(state.source_refresh_due_utc, retry_at)
 
@@ -342,9 +345,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if banner:
             self.geosatellite_state.set_error_banner(banner)
         if not payload.get("source_acquired"):
-            retry_at = datetime.now(timezone.utc) + timedelta(seconds=CLOUD_UPDATE_INTERVAL)
-            self.state.cloud_next_refresh_utc = retry_at
-            _postpone_source_refresh_due(self.geosatellite_state, retry_at)
+            _schedule_source_retry(self.state, self.geosatellite_state)
         self.state.cloud_projection_next_refresh_utc = None
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True
@@ -450,9 +451,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         banner = str(payload.get("banner", "")).strip()
         if banner:
             self.cloud_state.set_error_banner(banner)
-        retry_at = datetime.now(timezone.utc) + timedelta(seconds=CLOUD_UPDATE_INTERVAL)
-        self.state.cloud_next_refresh_utc = retry_at
-        _postpone_source_refresh_due(self.cloud_state, retry_at)
+        _schedule_source_retry(self.state, self.cloud_state)
         self.state.cloud_projection_next_refresh_utc = None
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True
