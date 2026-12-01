@@ -20,6 +20,7 @@ from ..satellites import (
 from ..satellites.fetch import SatelliteFetchCancelled
 from ..satellites.types import SatelliteOmmRecord
 from .application_services import ApplicationServices, wait_for_gui_futures
+from .overlay_source import OverlaySource
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +188,25 @@ class SatelliteController(QObject):
                 return
             wait_for_gui_futures(workers, remaining)
 
+    def _emit_source(
+        self,
+        records_by_group: dict[str, list[SatelliteOmmRecord]],
+        element_epoch_utc: datetime,
+        banner: str,
+    ) -> None:
+        refreshed_at = datetime.now(timezone.utc)
+        self.satellite_ready.emit(
+            {
+                "source_snapshot": OverlaySource(
+                    records_by_group, element_epoch_utc, refreshed_at
+                ),
+                "records_by_group": records_by_group,
+                "element_epoch_utc": element_epoch_utc,
+                "refreshed_at_utc": refreshed_at,
+                "banner": banner,
+            }
+        )
+
     def _run_update(
         self,
         *,
@@ -228,16 +248,10 @@ class SatelliteController(QObject):
                         not self._stopping and request_id == self._latest_request_id
                     )
                 if should_emit_partial:
-                    self.satellite_ready.emit(
-                        {
-                            "records_by_group": {
-                                key: list(value)
-                        for key, value in records_by_group.items()
-                            },
-                            "element_epoch_utc": target_time_utc,
-                            "refreshed_at_utc": datetime.now(timezone.utc),
-                            "banner": "Satellites: partial",
-                        }
+                    self._emit_source(
+                        {key: list(value) for key, value in records_by_group.items()},
+                        target_time_utc,
+                        "Satellites: partial",
                     )
 
             for group_key in enabled_groups:
@@ -306,13 +320,8 @@ class SatelliteController(QObject):
                     banner = "Satellites: partial"
                 elif used_stale_cache:
                     banner = "Satellites: cache"
-                self.satellite_ready.emit(
-                    {
-                        "records_by_group": records_by_group,
-                        "element_epoch_utc": element_epoch_utc or target_time_utc,
-                        "refreshed_at_utc": datetime.now(timezone.utc),
-                        "banner": banner,
-                    }
+                self._emit_source(
+                    records_by_group, element_epoch_utc or target_time_utc, banner
                 )
         except Exception as exc:
             if _is_timeout_url_error(exc):

@@ -11,6 +11,7 @@ from ..overlay_time import (
     overlay_source_time_utc_from_delta,
 )
 from ..paths import CLOUD_UPDATE_INTERVAL
+from .overlay_source import OverlaySource
 from .window_shared_state import SkyWindowSharedState
 from .window_update_common import (
     _CloudProjectionUpdateOwner,
@@ -200,19 +201,23 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         refreshed_at = payload.get("refreshed_at_utc")
         if not isinstance(refreshed_at, datetime):
             refreshed_at = datetime.now(timezone.utc)
+        observation = payload.get("captured_at_utc")
+        if not isinstance(observation, datetime):
+            observation = payload.get("fetched_at_utc")
+        source = payload.get("source_snapshot")
+        if isinstance(source, OverlaySource):
+            observation = source.observed_at_utc
+            refreshed_at = source.refreshed_at_utc or refreshed_at
+        delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
+            observed_at=observation if isinstance(observation, datetime) else None,
+            completed_at=refreshed_at,
+            source="geo-satellite:" + str(getattr(payload.get("download"), "kind", "infrared")),
+        )
         banner = str(payload.get("banner", "")).strip()
         self.geosatellite_state.set_source_ready(
             refreshed_at_utc=refreshed_at,
             banner_text=banner or "Geo-sat + Projecting",
             current_source="Geo-sat",
-        )
-        observation = payload.get("captured_at_utc")
-        if not isinstance(observation, datetime):
-            observation = payload.get("fetched_at_utc")
-        delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
-            observed_at=observation if isinstance(observation, datetime) else None,
-            completed_at=refreshed_at,
-            source="geo-satellite:" + str(getattr(payload.get("download"), "kind", "infrared")),
         )
         self.state.cloud_next_refresh_utc = refreshed_at + timedelta(seconds=delay)
         self.state.cloud_projection_next_refresh_utc = None
@@ -317,6 +322,10 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         observation = getattr(payload.get("source"), "time_utc", None)
         if not isinstance(observation, datetime):
             observation = getattr(source_key, "timeslot_utc", None)
+        source = payload.get("source_snapshot")
+        if isinstance(source, OverlaySource):
+            observation = source.observed_at_utc
+            refreshed_at = source.refreshed_at_utc or refreshed_at
         delay = self.cloud_state.refresh_schedule.next_delay_seconds(
             observed_at=observation if isinstance(observation, datetime) else None,
             completed_at=refreshed_at,

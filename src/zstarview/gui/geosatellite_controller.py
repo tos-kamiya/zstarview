@@ -21,6 +21,7 @@ from ..geosatellite.pipeline import (
 )
 from ..geosatellite.types import GeoSatelliteDownloadResult
 from .application_services import ApplicationServices, wait_for_gui_futures
+from .overlay_source import OverlaySource
 
 logger = logging.getLogger(__name__)
 
@@ -216,12 +217,18 @@ class GeoSatelliteController(QObject):
                 with self._lock:
                     is_latest = not self._stopping and request_id == self._latest_request_id
                 if is_latest:
+                    refreshed_at = datetime.now(timezone.utc)
                     self.geo_source_ready.emit(
                         {
+                            "source_snapshot": OverlaySource(
+                                download,
+                                download.captured_at_utc or download.fetched_at_utc,
+                                refreshed_at,
+                            ),
                             "download": download,
                             "captured_at_utc": download.captured_at_utc,
                             "fetched_at_utc": download.fetched_at_utc,
-                            "refreshed_at_utc": datetime.now(timezone.utc),
+                            "refreshed_at_utc": refreshed_at,
                             "banner": "Geo-sat + Projecting",
                             "historical": historical,
                         }

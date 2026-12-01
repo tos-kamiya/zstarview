@@ -16,6 +16,7 @@ from ..precipitation import (
 )
 from ..types import ViewerData
 from .application_services import ApplicationServices
+from .overlay_source import OverlayProjectionKey, OverlaySource
 
 
 class PrecipitationController(QObject):
@@ -32,7 +33,7 @@ class PrecipitationController(QObject):
         self._services = services
         self._future: Future[None] | None = None
         self._stopping = False
-        self._cached_source: tuple[tuple[object, ...], PrecipitationSnapshot] | None = None
+        self._cached_source: tuple[tuple[object, ...], OverlaySource[PrecipitationSnapshot]] | None = None
 
     def shutdown(self) -> None:
         self._stopping = True
@@ -50,7 +51,8 @@ class PrecipitationController(QObject):
         now = datetime.now(timezone.utc)
         cached_source = self._cached_source
         if cached_source is not None:
-            cached_key, snapshot = cached_source
+            cached_key, source = cached_source
+            snapshot = source.data
             if key == cached_key and precipitation_snapshot_is_fresh(snapshot, now_utc=now):
                 if reason == "toggle-on":
                     self.project(snapshot=snapshot, viewer_data=viewer_data)
@@ -76,15 +78,17 @@ class PrecipitationController(QObject):
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             future.set_exception(exc)
             return
-        self._cached_source = (key, snapshot)
+        observed_at = snapshot.values[0].forecast_time_utc if snapshot.values else None
+        source = OverlaySource(snapshot, observed_at, snapshot.fetched_at_utc)
+        self._cached_source = (key, source)
         future.set_result(None)
         if not self._stopping:
-            self.precipitation_source_ready.emit(snapshot)
+            self.precipitation_source_ready.emit(source)
 
     def project_cached(self, *, viewer_data: ViewerData) -> None:
         cached_source = self._cached_source
         if cached_source is not None:
-            self.project(snapshot=cached_source[1], viewer_data=viewer_data)
+            self.project(snapshot=cached_source[1].data, viewer_data=viewer_data)
 
     def project(self, *, snapshot: PrecipitationSnapshot, viewer_data: ViewerData) -> None:
         if self._stopping:
@@ -99,13 +103,9 @@ class PrecipitationController(QObject):
         current_viewer: ViewerData,
     ) -> bool:
         cached_source = self._cached_source
-        if cached_source is None or snapshot is not cached_source[1]:
-            return False
-        if (
-            projected_viewer.location != current_viewer.location
-            or projected_viewer.observer_height_m != current_viewer.observer_height_m
-            or projected_viewer.ground_elevation_m != current_viewer.ground_elevation_m
-        ):
+        if cached_source is None or _projection_key(
+            snapshot, projected_viewer
+        ) != _projection_key(cached_source[1].data, current_viewer):
             return False
         samples = generate_precipitation_request_samples(
             current_viewer.lat_deg, current_viewer.lon_deg
@@ -119,7 +119,7 @@ class PrecipitationController(QObject):
         try:
             with self._services.native_work_lock:
                 cached_source = self._cached_source
-                if self._stopping or cached_source is None or snapshot is not cached_source[1]:
+                if self._stopping or cached_source is None or snapshot is not cached_source[1].data:
                     return
                 columns = project_precipitation_columns(snapshot, viewer_data)
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
@@ -136,3 +136,12 @@ class PrecipitationController(QObject):
             future.result()
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             self.precipitation_failed.emit({"error": str(exc)})
+
+
+def _projection_key(
+    snapshot: PrecipitationSnapshot, viewer: ViewerData
+) -> OverlayProjectionKey:
+    return OverlayProjectionKey(
+        id(snapshot),
+        (viewer.location, viewer.observer_height_m, viewer.ground_elevation_m),
+    )

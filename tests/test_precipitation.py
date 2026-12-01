@@ -14,6 +14,7 @@ from zstarview.cli import export_image as export_image_module
 from zstarview.cli.args import parse_args, parse_export_image_args
 from zstarview.gui import precipitation_controller
 from zstarview.gui.application_services import ApplicationServices
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.window_actions import SkyWindowActionsMixin
 from zstarview.gui.window_updates import SkyWindowUpdatesMixin
 from zstarview.precipitation import (
@@ -551,7 +552,7 @@ def test_precipitation_source_survives_projection_failure(monkeypatch) -> None:
     services = ApplicationServices()
     try:
         controller = precipitation_controller.PrecipitationController(services=services)
-        sources: list[PrecipitationSnapshot] = []
+        sources: list[OverlaySource[PrecipitationSnapshot]] = []
         failures: list[dict] = []
         controller.precipitation_source_ready.connect(sources.append)
         controller.precipitation_projection_failed.connect(failures.append)
@@ -560,7 +561,9 @@ def test_precipitation_source_survives_projection_failure(monkeypatch) -> None:
         controller._run(future, samples, precipitation_cache_key(samples), now)
 
         assert future.result() is None
-        assert sources == [snapshot]
+        assert len(sources) == 1
+        assert sources[0].data is snapshot
+        assert sources[0].refreshed_at_utc == now
         assert not failures
 
         controller._project(snapshot, viewer)

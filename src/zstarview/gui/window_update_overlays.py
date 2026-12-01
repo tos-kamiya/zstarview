@@ -18,6 +18,7 @@ from ..tropical_cyclones.cache import (
     TROPICAL_CYCLONE_CACHE_TTL_SECONDS,
     TROPICAL_CYCLONE_CHECK_INTERVAL_SECONDS,
 )
+from .overlay_source import OverlaySource
 from .window_shared_state import SkyWindowSharedState
 from .window_update_common import _initial_data_load_active
 
@@ -222,10 +223,15 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         if not isinstance(element_epoch, datetime):
             element_epoch = datetime.now(timezone.utc)
         banner = str(payload.get("banner", "")).strip()
+        source = payload.get("source_snapshot")
+        if not isinstance(source, OverlaySource):
+            source = OverlaySource(
+                payload.get("records_by_group", {}), element_epoch, payload.get("refreshed_at_utc")
+            )
         self.satellite_state.set_result(
-            payload.get("records_by_group", {}),
-            element_epoch_utc=element_epoch,
-            refreshed_at_utc=payload.get("refreshed_at_utc"),
+            source.data,
+            element_epoch_utc=source.observed_at_utc,
+            refreshed_at_utc=source.refreshed_at_utc,
         )
         if banner:
             self.satellite_state.set_banner(banner)
@@ -386,10 +392,13 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         elif not isinstance(refreshed_at, datetime):
             refreshed_at = datetime.now(timezone.utc)
         banner = str(payload.get("banner", "")).strip()
+        snapshot = payload.get("source_snapshot")
+        if not isinstance(snapshot, OverlaySource):
+            snapshot = OverlaySource(payload.get("snapshots", []), None, refreshed_at)
         self.aircraft_state.set_result(
-            payload.get("snapshots", []),
+            snapshot.data,
             bbox=payload.get("bbox"),
-            refreshed_at_utc=refreshed_at,
+            refreshed_at_utc=snapshot.refreshed_at_utc,
         )
         if banner:
             self.aircraft_state.set_banner(banner)
@@ -642,12 +651,15 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         self.precipitation_status = "loading"
         self.request_client_update()
 
-    def _on_precipitation_source_ready(self, _snapshot: PrecipitationSnapshot) -> None:
+    def _on_precipitation_source_ready(
+        self, source: OverlaySource[PrecipitationSnapshot]
+    ) -> None:
         if self._is_shutting_down:
             return
-        self.state.precipitation_next_refresh_utc = datetime.now(
-            timezone.utc
-        ) + timedelta(seconds=PRECIPITATION_REFRESH_SECONDS)
+        refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
+        self.state.precipitation_next_refresh_utc = refreshed_at + timedelta(
+            seconds=PRECIPITATION_REFRESH_SECONDS
+        )
         self.state.precipitation_projection_pending = True
         self._project_pending_precipitation()
 

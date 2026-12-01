@@ -107,7 +107,10 @@ def test_cloud_render_discards_stale_request_id(monkeypatch) -> None:
                 render_generation=0,
             ),
             request_id=1,
-            request_key=(),
+            request_key=controller._render_request_key(
+                source_key=None, alt=0, az=0, radius_px=1,
+                content_fov_deg=90, render_generation=0,
+            ),
             source_id=1,
             source_key=None,
         )

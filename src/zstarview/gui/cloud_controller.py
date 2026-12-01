@@ -45,6 +45,7 @@ from ..clouddisc.types import CloudSourceData, round_down_utc_to_slot
 from ..clouddisc.workers.cloud_source import build_cloud_source_fetch_request
 from ..clouddisc.workers.cloud_source_worker import run_cloud_source_worker_process
 from .application_services import ApplicationServices, wait_for_gui_futures
+from .overlay_source import OverlayProjectionKey, OverlaySource
 
 logger = logging.getLogger(__name__)
 DEFAULT_CLOUD_FOV_OVERSCAN_DEG = 2.0
@@ -97,7 +98,7 @@ class ActiveCloudRenderRequest:
 
     request: CloudRenderRequest
     request_id: int
-    request_key: tuple[object, ...]
+    request_key: OverlayProjectionKey
     source_id: int
     source_key: object | None
 
@@ -338,7 +339,7 @@ class CloudController(QObject):
     def _activate_render_request_locked(
         self,
         request: CloudRenderRequest,
-        request_key: tuple[object, ...],
+        request_key: OverlayProjectionKey,
         *,
         source_id: int,
         source_key: object | None,
@@ -388,20 +389,21 @@ class CloudController(QObject):
         edge_fov_deg: float = 90.0,
         sun_altaz: tuple[float, float] | None = None,
         moon_altaz_phase: tuple[float, float, float] | None = None,
-    ) -> tuple[object, ...]:
-        return (
-            "render",
+    ) -> OverlayProjectionKey:
+        return OverlayProjectionKey(
             source_key,
-            round(float(alt), 6),
-            round(float(az) % 360.0, 6),
-            int(radius_px),
-            round(float(content_fov_deg), 6),
-            round(float(edge_fov_deg), 6),
-            None
-            if sun_altaz is None
-            else (round(float(sun_altaz[0]), 4), round(float(sun_altaz[1]) % 360.0, 4)),
-            int(render_generation),
-            moon_altaz_phase,
+            (
+                round(float(alt), 6),
+                round(float(az) % 360.0, 6),
+                int(radius_px),
+                round(float(content_fov_deg), 6),
+                round(float(edge_fov_deg), 6),
+                None
+                if sun_altaz is None
+                else (round(float(sun_altaz[0]), 4), round(float(sun_altaz[1]) % 360.0, 4)),
+                int(render_generation),
+                moon_altaz_phase,
+            ),
         )
 
     def _spawn_worker(
@@ -522,13 +524,17 @@ class CloudController(QObject):
                 if is_latest:
                     satellite = str(getattr(source, "satellite", "")).strip()
                     product = str(getattr(source, "product", "")).strip()
+                    refreshed_at = datetime.now(timezone.utc)
                     self.cloud_source_ready.emit(
                         {
+                            "source_snapshot": OverlaySource(
+                                source, getattr(source, "time_utc", None), refreshed_at
+                            ),
                             "source": source,
                             "satellite": satellite,
                             "product": product,
                             "source_key": getattr(source, "source_key", None),
-                            "refreshed_at_utc": datetime.now(timezone.utc),
+                            "refreshed_at_utc": refreshed_at,
                             "banner": banner,
                             "altaz_grid": getattr(source, "altaz_grid", None),
                         }

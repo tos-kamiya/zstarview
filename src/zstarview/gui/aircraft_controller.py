@@ -18,6 +18,7 @@ from ..aircraft import (
     load_aircraft_cache_for_time,
 )
 from .application_services import ApplicationServices, wait_for_gui_futures
+from .overlay_source import OverlaySource
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,10 @@ class AircraftController(QObject):
             if should_emit:
                 self.aircraft_ready.emit(
                     {
+                        "source_snapshot": OverlaySource(
+                            snapshots, None,
+                            None if source == "rate-limited-skip" else refreshed_at_utc,
+                        ),
                         "snapshots": snapshots,
                         "bbox": bbox,
                         "refreshed_at_utc": refreshed_at_utc,
