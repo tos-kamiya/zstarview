@@ -1,5 +1,17 @@
 # zstarview Release Notes
 
+## 2.4.0
+
+- Set the vertical viewing angle with `-v` / `--vertical-fov-deg` in the
+  viewer, image export, and replay, or use Vertical FOV in the GUI
+  startup dialog. The default, `auto`, follows `--edge-fov-deg`.
+- Without a specified or restored window size, a smaller vertical angle
+  starts the viewer with a shorter window. Restore Aspect Ratio returns
+  the resized window to the proportions set by the two viewing angles.
+- The viewer, image export, and replay default the content field of view
+  to 25 degrees beyond the edge angle. The minimum for both the edge
+  and vertical viewing angles is now 30 degrees.
+
 ## 2.3.1
 
 - At night, draw building roof outlines and roof fills in a pale
