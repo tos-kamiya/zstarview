@@ -29,7 +29,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class _GeoSatelliteRequest:
-    """One Geo-sat update; ``download`` is set when only projection remains."""
+    """One Geo-sat update; ``download`` is set when only projection remains.
+
+    ``reuse_source`` lets dispatch attach the last published source instead of
+    fetching again; the window sets it only while that source is still due.
+    """
 
     request_id: int
     observer_lat: float
@@ -46,6 +50,7 @@ class _GeoSatelliteRequest:
     historical: bool
     render_generation: int
     reason: str
+    reuse_source: bool = False
     download: GeoSatelliteDownloadResult | None = None
 
 
@@ -71,6 +76,8 @@ class GeoSatelliteController(QObject):
         self._pending_request: _GeoSatelliteRequest | None = None
         self._projection_paused = False
         self._deferred_projection: _GeoSatelliteRequest | None = None
+        # Last source announced through geo_source_ready, with its mode.
+        self._published_source: tuple[bool, GeoSatelliteDownloadResult] | None = None
         self._latest_request_id = 0
         self._active_workers: set[Future[None]] = set()
         self._lock = threading.Lock()
@@ -99,7 +106,7 @@ class GeoSatelliteController(QObject):
                 self._pending_request = request
                 return
             self._running = True
-        self._spawn_worker(request)
+        self._dispatch(request)
 
     def update(
         self,
@@ -117,6 +124,7 @@ class GeoSatelliteController(QObject):
         target_time_utc: datetime | None = None,
         render_generation: int = 0,
         reason: str = "manual",
+        reuse_source: bool = False,
     ) -> bool:
         target = (
             target_time_utc.astimezone(timezone.utc)
@@ -150,20 +158,37 @@ class GeoSatelliteController(QObject):
                 historical=historical,
                 render_generation=int(render_generation),
                 reason=str(reason),
+                reuse_source=bool(reuse_source),
             )
             if self._running:
                 self._pending_request = request
                 return False
             self._running = True
 
-        self.geo_started.emit(
-            {
-                "banner": "Geo-sat + Cache" if historical else "Geo-sat + Downloading",
-                "historical": historical,
-            }
-        )
-        self._spawn_worker(request)
+        self._dispatch(request)
         return True
+
+    def _dispatch(self, request: _GeoSatelliteRequest) -> None:
+        """Attach a reusable source, announce a fetch if needed, and run."""
+        with self._lock:
+            published = self._published_source
+            if (
+                request.download is None
+                and request.reuse_source
+                and published is not None
+                and published[0] == request.historical
+            ):
+                request = replace(request, download=published[1])
+        if request.download is None:
+            self.geo_started.emit(
+                {
+                    "banner": "Geo-sat + Cache"
+                    if request.historical
+                    else "Geo-sat + Downloading",
+                    "historical": request.historical,
+                }
+            )
+        self._spawn_worker(request)
 
     def _spawn_worker(self, request: _GeoSatelliteRequest) -> None:
         worker = self._services.submit(self._run_update, request)
@@ -203,6 +228,21 @@ class GeoSatelliteController(QObject):
         with self._lock:
             return not self._stopping and request.request_id == self._latest_request_id
 
+    def _publish_source(
+        self, request: _GeoSatelliteRequest, download: GeoSatelliteDownloadResult
+    ) -> bool:
+        """Keep a fetched source unless a queued request needs a different one."""
+        with self._lock:
+            pending = self._pending_request
+            if self._stopping or (
+                pending is not None
+                and pending.download is None
+                and not (pending.reuse_source and pending.historical == request.historical)
+            ):
+                return False
+            self._published_source = (request.historical, download)
+            return True
+
     def _should_skip_projection(
         self, request: _GeoSatelliteRequest, download: GeoSatelliteDownloadResult
     ) -> bool:
@@ -224,7 +264,7 @@ class GeoSatelliteController(QObject):
                     target_time_utc=request.target_time_utc,
                     historical=request.historical,
                 )
-                if self._is_latest(request):
+                if self._publish_source(request, download):
                     self.geo_source_ready.emit(
                         {
                             "source_snapshot": OverlaySource(
@@ -320,13 +360,4 @@ class GeoSatelliteController(QObject):
                 self._pending_request = None
                 self._running = next_req is not None
             if next_req is not None:
-                if next_req.download is None:
-                    self.geo_started.emit(
-                        {
-                            "banner": "Geo-sat + Cache"
-                            if next_req.historical
-                            else "Geo-sat + Downloading",
-                            "historical": next_req.historical,
-                        }
-                    )
-                self._spawn_worker(next_req)
+                self._dispatch(next_req)

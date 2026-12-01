@@ -95,7 +95,9 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             target_time_utc=overlay_source_time_utc_from_delta(self.delta_t),
         )
 
-    def start_background_geo_satellite_update(self, reason: str = "manual") -> bool:
+    def start_background_geo_satellite_update(
+        self, reason: str = "manual", *, reuse_source: bool = False
+    ) -> bool:
         if self._is_shutting_down:
             return False
         if self._viewport_interaction_active():
@@ -133,10 +135,18 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             target_time_utc=overlay_source_time_utc_from_delta(self.delta_t),
             render_generation=int(self._disc_generation),
             reason=reason,
+            reuse_source=reuse_source,
         )
 
-    def reproject_geo_satellite_overlay(self, reason: str = "manual") -> None:
-        self.start_background_geo_satellite_update(reason=reason)
+    def _geo_satellite_source_reusable(self) -> bool:
+        due = self.geosatellite_state.source_refresh_due_utc
+        return due is not None and datetime.now(timezone.utc) < due
+
+    def reproject_geo_satellite_overlay(self, reason: str = "manual") -> bool:
+        """Reproject Geo-sat, fetching only when the held source is due."""
+        return self.start_background_geo_satellite_update(
+            reason=reason, reuse_source=self._geo_satellite_source_reusable()
+        )
 
     def _start_cloud_projection_update(self, reason: str = "manual") -> bool:
         if self._is_shutting_down or self.state.display_updates_paused:
@@ -144,7 +154,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if self._viewport_interaction_active():
             return False
         if self._geo_satellite_mode_active():
-            return self.start_background_geo_satellite_update(reason=reason)
+            return self.reproject_geo_satellite_overlay(reason=reason)
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return False
         if not self._cloud_controller.has_source_data():
@@ -177,7 +187,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if self._viewport_interaction_active():
             return
         if self._geo_satellite_mode_active():
-            self.start_background_geo_satellite_update(reason=reason)
+            self.reproject_geo_satellite_overlay(reason=reason)
             return
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return
@@ -207,13 +217,15 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             completed_at=refreshed_at,
             source="geo-satellite:" + str(source.data.kind),
         )
+        refresh_due = refreshed_at + timedelta(seconds=delay)
         banner = str(payload.get("banner", "")).strip()
         self.geosatellite_state.set_source_ready(
             refreshed_at_utc=refreshed_at,
+            refresh_due_utc=refresh_due,
             banner_text=banner or "Geo-sat + Projecting",
             current_source="Geo-sat",
         )
-        self.state.cloud_next_refresh_utc = refreshed_at + timedelta(seconds=delay)
+        self.state.cloud_next_refresh_utc = refresh_due
         self.state.cloud_projection_next_refresh_utc = None
 
     def _on_geosatellite_ready(self, payload: dict) -> None:

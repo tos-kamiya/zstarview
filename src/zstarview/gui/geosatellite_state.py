@@ -18,6 +18,8 @@ class GeoSatelliteState:
     banner_text: str | None = None
     current_source: str | None = None
     source_refreshed_at_utc: datetime | None = None
+    # Until this time the acquired source may be reprojected without a refetch.
+    source_refresh_due_utc: datetime | None = None
     captured_at_utc: datetime | None = None
     fetched_at_utc: datetime | None = None
     last_az: float | None = None
@@ -66,10 +68,12 @@ class GeoSatelliteState:
         self,
         *,
         refreshed_at_utc: datetime,
+        refresh_due_utc: datetime | None = None,
         banner_text: str | None = None,
         current_source: str | None = None,
     ) -> None:
         self.source_refreshed_at_utc = refreshed_at_utc
+        self.source_refresh_due_utc = refresh_due_utc
         if current_source:
             self.current_source = current_source
         if banner_text is not None:
@@ -90,6 +94,7 @@ class GeoSatelliteState:
         self.meta = None
         self.current_source = None
         self.source_refreshed_at_utc = None
+        self.source_refresh_due_utc = None
         self.captured_at_utc = None
         self.fetched_at_utc = None
         self.last_az = None

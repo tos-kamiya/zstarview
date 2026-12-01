@@ -430,3 +430,109 @@ def test_geosatellite_controller_emits_progress_and_result(
     assert ready_payload["coverage_ratio"] == pytest.approx(0.75)
     assert ready_payload["altaz_grid"].tag == "grid"
     assert ready_payload["banner"] == ""
+
+
+def _reuse_controller(monkeypatch: pytest.MonkeyPatch):
+    """Controller whose worker queue runs only when the test drains it."""
+    from zstarview.gui import geosatellite_controller as geo_ctl
+
+    queued: list[Callable[[], object]] = []
+
+    def submit(target: Callable[..., object], /, *args: object) -> Future[None]:
+        queued.append(lambda: target(*args))
+        return Future()
+
+    services = SimpleNamespace(submit=submit, native_work_lock=threading.Lock())
+    controller = geo_ctl.GeoSatelliteController(services=services)
+    events: list[str] = []
+    fetches: list[bool] = []
+    controller.geo_started.connect(lambda _payload: events.append("started"))
+    controller.geo_source_ready.connect(lambda _payload: events.append("source"))
+    controller.geo_ready.connect(lambda _payload: events.append("ready"))
+    controller.geo_failed.connect(lambda _payload: events.append("failed"))
+
+    def fake_fetch(*, historical: bool, **_kwargs: object) -> object:
+        fetches.append(historical)
+        return SimpleNamespace(
+            captured_at_utc=dt.datetime(2026, 5, 26, 9, 30, tzinfo=dt.timezone.utc),
+            fetched_at_utc=dt.datetime(2026, 5, 26, 9, 31, tzinfo=dt.timezone.utc),
+            kind="infrared",
+        )
+
+    def fake_projection(download: object, **_kwargs: object) -> object:
+        return SimpleNamespace(
+            download=download,
+            altaz_grid=None,
+            voxel_source=SimpleNamespace(valid_mask=np.array([True])),
+        )
+
+    monkeypatch.setattr(geo_ctl, "fetch_geo_satellite_source", fake_fetch)
+    monkeypatch.setattr(geo_ctl, "project_geo_satellite_source", fake_projection)
+    monkeypatch.setattr(
+        geo_ctl,
+        "render_cloud_voxel_image",
+        lambda *_args, **_kwargs: np.zeros((1, 1, 4), dtype=np.uint8),
+    )
+
+    def request(*, reuse_source: bool, target: dt.datetime | None = None) -> bool:
+        return controller.update(
+            observer_lat=51.5,
+            observer_lon=-0.1,
+            alt=10.0,
+            az=180.0,
+            fov_deg=60.0,
+            target_time_utc=target,
+            reuse_source=reuse_source,
+        )
+
+    def drain() -> None:
+        while queued:
+            queued.pop(0)()
+
+    return request, drain, events, fetches
+
+
+def test_geosatellite_reprojection_reuses_published_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, drain, events, fetches = _reuse_controller(monkeypatch)
+
+    request(reuse_source=False)
+    drain()
+    request(reuse_source=True)
+    drain()
+
+    assert fetches == [False]
+    assert events == ["started", "source", "ready", "ready"]
+
+
+def test_geosatellite_refresh_and_mode_change_fetch_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, drain, events, fetches = _reuse_controller(monkeypatch)
+    past = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+
+    request(reuse_source=False)
+    drain()
+    request(reuse_source=False)
+    drain()
+    request(reuse_source=True, target=past)
+    drain()
+
+    assert fetches == [False, False, True]
+    assert events.count("source") == 3
+
+
+def test_geosatellite_queued_reprojection_uses_source_fetched_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request, drain, events, fetches = _reuse_controller(monkeypatch)
+
+    request(reuse_source=False)
+    request(reuse_source=True)  # queued while the fetch is running
+    drain()
+
+    assert fetches == [False]
+    # The superseded fetch still publishes its source for the queued request;
+    # its own projection is dropped as stale.
+    assert events == ["started", "source", "ready"]

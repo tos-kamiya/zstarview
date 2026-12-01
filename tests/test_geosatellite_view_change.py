@@ -104,3 +104,40 @@ def test_geo_source_reserves_refresh_before_projection() -> None:
 
     SkyWindowCloudUpdatesMixin._on_geosatellite_ready(owner, payload)
     assert owner.state.cloud_next_refresh_utc == deadline
+
+
+def test_geo_reprojection_reuses_source_until_refresh_due() -> None:
+    owner = _owner((20.0, 90.0))
+    calls: list[tuple[str, bool]] = []
+    owner.start_background_geo_satellite_update = (
+        lambda reason="manual", *, reuse_source=False: calls.append(
+            (reason, reuse_source)
+        )
+        or True
+    )
+    owner._geo_satellite_source_reusable = lambda: (
+        SkyWindowCloudUpdatesMixin._geo_satellite_source_reusable(owner)
+    )
+    now = datetime.now(timezone.utc)
+
+    SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(
+        owner,
+        {
+            "source_snapshot": OverlaySource(
+                SimpleNamespace(kind="infrared"), now - timedelta(minutes=10), now
+            )
+        },
+    )
+    assert owner.geosatellite_state.source_refresh_due_utc == (
+        owner.state.cloud_next_refresh_utc
+    )
+    SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
+    owner.geosatellite_state.source_refresh_due_utc = now - timedelta(seconds=1)
+    SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
+
+    assert calls == [
+        ("view-change", False),
+        ("view-change", True),
+        ("view-change", False),
+    ]
