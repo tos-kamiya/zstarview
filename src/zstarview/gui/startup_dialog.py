@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from argparse import ArgumentTypeError
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from ..cli.args import (
     _parse_cloud_stripe,
+    _parse_vertical_fov_deg,
     _parse_window_geometry,
 )
 from ..config import (
@@ -203,8 +205,10 @@ class StartupDialog(QDialog):
         services: ApplicationServices | None = None,
         auto_location_resolver: Callable[[], ResolvedLocation] | None = None,
         parent: QWidget | None = None,
+        fov_overrides: dict[str, float | None] | None = None,
     ) -> None:
         super().__init__(parent)
+        self._fov_overrides = fov_overrides or {}
         self._services = services or ApplicationServices()
         self.setWindowTitle("zstarview-gui startup")
         self.setModal(True)
@@ -334,7 +338,8 @@ class StartupDialog(QDialog):
             _FieldSpec("use_building_top", "Use building top", "bool", "Location"),
             _FieldSpec("view_center_alt", "View center alt", "float", "View", minimum=-90.0, maximum=90.0, step=1.0),
             _FieldSpec("view_center_az", "View center az", "float", "View", minimum=0.0, maximum=360.0, step=1.0),
-            _FieldSpec("edge_fov_deg", "Edge FOV", "float", "View", minimum=0.1, maximum=135.0, step=0.5),
+            _FieldSpec("edge_fov_deg", "Edge FOV", "float", "View", minimum=30.0, maximum=135.0, step=0.5),
+            _FieldSpec("vertical_fov_deg", "Vertical FOV (auto or degrees)", "text", "View"),
             _FieldSpec("content_fov_deg", "Content FOV", "float", "View", minimum=90.0, maximum=135.0, step=0.5),
             _FieldSpec("hours", "Hours", "float", "Time", minimum=-9999.0, maximum=9999.0, step=0.5),
             _FieldSpec("days", "Days", "float", "Time", minimum=-9999.0, maximum=9999.0, step=0.5),
@@ -1002,7 +1007,10 @@ class StartupDialog(QDialog):
             if key == "city":
                 continue
             if isinstance(widget, QLineEdit):
-                widget.setText(_as_text(value, key=key))
+                widget.setText(
+                    "auto" if key == "vertical_fov_deg" and value is None
+                    else _as_text(value, key=key)
+                )
             elif isinstance(widget, QDoubleSpinBox):
                 widget.setValue(
                     _coerce_float_value(key, value, float(widget.value()))
@@ -1050,6 +1058,11 @@ class StartupDialog(QDialog):
                 text = widget.text().strip()
                 if key == "window_geometry":
                     profile[key] = text or "restore"
+                elif key == "vertical_fov_deg":
+                    try:
+                        profile[key] = _parse_vertical_fov_deg(text.lower())
+                    except ArgumentTypeError as exc:
+                        raise ValueError("Vertical FOV must be auto or a number from 30 to 135 degrees.") from exc
                 elif key == "cloud_stripe":
                     profile[key] = text
                 else:
@@ -1105,6 +1118,10 @@ class StartupDialog(QDialog):
         super().accept()
 
     def _validate_profile(self, profile: dict[str, Any]) -> None:
+        effective_fov = profile | self._fov_overrides
+        vertical_fov = effective_fov.get("vertical_fov_deg")
+        if vertical_fov is not None and vertical_fov > float(effective_fov.get("edge_fov_deg", 90.0)):
+            raise ValueError("Vertical FOV must be less than or equal to Edge FOV.")
         window_geometry = str(profile.get("window_geometry", "")).strip()
         if window_geometry:
             try:

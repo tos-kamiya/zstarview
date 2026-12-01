@@ -250,7 +250,7 @@ Google Maps URL に高度らしき数値が含まれていても、追加高さ�
 - `--edge-fov-deg`
   - 描画円の半径に対応する角距離を指定する。
   - 既定値は `90`。
-- `--vertical-fov-deg`
+- `-v`, `--vertical-fov-deg`
   - 横長側で視線中心から上辺中央までの角距離を指定する。
   - 既定値の `auto` では `--edge-fov-deg` と同じ値を使う。
 - `--content-fov-deg`
@@ -1245,6 +1245,7 @@ Display tone curveは、色再現性や端部階調の識別能力が十分で�
 - タブは `Observing Conditions`、`Celestial`、`Atmosphere`、`Ground`、`General` の順とする。
 - ダイアログの初期幅は、各タブの内容が横スクロールなしで収まる幅とする（最小 680 px、画面幅の 95% を上限とする）。
 - `Observing Conditions` は折りたたみ可能な `Location`、`View`、`Time` の3セクションに分け、観測地点、視線・画角、観測時刻をまとめて扱う。
+- 起動ダイアログの `View` では `Vertical FOV` を指定できる。既定値の `auto` は `Edge FOV` と同じ値を使う。数値は 30 度以上かつ `Edge FOV` 以下とする。
 - `Celestial` は星、月、DSO、アステリズム、天球ガイド、Diffuse skyを扱う。
 - `Atmosphere` は空の色、雲、Geo-satellite、降水予報、熱帯低気圧、航空機、
   GMN メテオ軌跡、人工衛星を扱う。

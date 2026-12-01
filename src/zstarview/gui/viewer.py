@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..astro import load_ephemeris
 from ..cache_maintenance import LongLivedCacheClearCooldownError, clear_long_lived_cache
 from ..catalog import load_dso_catalog, load_star_catalog
-from ..cli.args import _parse_cloud_stripe, _parse_window_geometry, parse_args
+from ..cli.args import _argv_has_option, _parse_cloud_stripe, _parse_window_geometry, parse_args
 from ..cloud_voxel_style import CloudVoxelMarkStyle
 from ..config import (
     CACHE_RETENTION_DEFAULT_HOURS,
@@ -645,9 +645,18 @@ def _main(
         gui_profile = dict(default_gui_launch_profile())
         gui_profile.update(load_gui_launch_profile())
         gui_profile["cache_retention_hours"] = load_cache_retention_hours()
+        fov_overrides = {
+            key: getattr(args, key)
+            for key, options in (
+                ("edge_fov_deg", ("--edge-fov-deg",)),
+                ("vertical_fov_deg", ("-v", "--vertical-fov-deg")),
+            )
+            if _argv_has_option(sys.argv[1:], *options)
+        }
         dialog = StartupDialog(
             profile=gui_profile,
             services=services,
+            fov_overrides=fov_overrides,
         )
         if dialog.exec() != 1:
             raise SystemExit(0)
@@ -658,6 +667,8 @@ def _main(
         save_cache_retention_hours(cache_retention_hours)
         save_gui_launch_profile(gui_profile)
         _apply_gui_profile_to_args(args, gui_profile)
+        for key, value in fov_overrides.items():
+            setattr(args, key, value)
 
     offline_requested = bool(getattr(args, "offline", False))
     offline_disabled_layers: list[str] = []

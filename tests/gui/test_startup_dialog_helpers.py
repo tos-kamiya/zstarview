@@ -481,3 +481,19 @@ def test_startup_dialog_restores_geo_satellite_checkbox_from_profile() -> None:
 
     profile = dialog.selected_profile()
     assert profile["geo_satellite"] is True
+
+
+def test_vertical_fov_profile_defaults_to_auto_and_accepts_degrees() -> None:
+    dialog = StartupDialog()
+    field = dialog._widgets["vertical_fov_deg"]
+    assert field.text() == "auto"
+    assert dialog.selected_profile()["vertical_fov_deg"] is None
+
+    field.setText("60")
+    profile = dialog.selected_profile()
+    assert profile["vertical_fov_deg"] == 60.0
+    dialog._validate_profile(profile)
+
+    field.setText("100")
+    with pytest.raises(ValueError, match="less than or equal to Edge FOV"):
+        dialog._validate_profile(dialog.selected_profile())

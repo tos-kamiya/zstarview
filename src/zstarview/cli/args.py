@@ -587,6 +587,7 @@ def add_observing_arguments(
         ),
     )
     parser.add_argument(
+        "-v",
         "--vertical-fov-deg",
         type=_parse_vertical_fov_deg,
         default=None,
