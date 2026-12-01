@@ -13,6 +13,8 @@ from ..overlay_time import (
     overlay_source_time_utc_from_delta,
 )
 from ..paths import CLOUD_UPDATE_INTERVAL
+from .cloud_state import CloudImageState
+from .geosatellite_state import GeoSatelliteState
 from .overlay_source import OverlaySource
 from .window_shared_state import SkyWindowSharedState
 from .window_update_common import (
@@ -21,6 +23,18 @@ from .window_update_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _source_refresh_not_due(due: datetime | None) -> bool:
+    return due is not None and datetime.now(timezone.utc) < due
+
+
+def _postpone_source_refresh_due(
+    state: CloudImageState | GeoSatelliteState, retry_at: datetime
+) -> None:
+    """Keep reusing the held source until the scheduled retry after a failure."""
+    if state.source_refresh_due_utc is not None:
+        state.source_refresh_due_utc = max(state.source_refresh_due_utc, retry_at)
 
 
 class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
@@ -139,8 +153,15 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         )
 
     def _geo_satellite_source_reusable(self) -> bool:
-        due = self.geosatellite_state.source_refresh_due_utc
-        return due is not None and datetime.now(timezone.utc) < due
+        # A fetch already running will publish a source that a reuse request
+        # picks up; asking for another fetch would only queue a duplicate.
+        controller = self._geosatellite_controller
+        return _source_refresh_not_due(self.geosatellite_state.source_refresh_due_utc) or (
+            controller is not None and controller.is_fetching_source()
+        )
+
+    def _cloud_source_reusable(self) -> bool:
+        return _source_refresh_not_due(self.cloud_state.source_refresh_due_utc)
 
     def reproject_geo_satellite_overlay(self, reason: str = "manual") -> bool:
         """Reproject Geo-sat, fetching only when the held source is due."""
@@ -158,6 +179,11 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return False
         if not self._cloud_controller.has_source_data():
+            return False
+        if not self._cloud_source_reusable():
+            # Fetch first; source-ready reprojects for the then-current view.
+            self.state.cloud_projection_next_refresh_utc = None
+            self.start_background_cloud_update(reason=reason)
             return False
         alt, az = self.viewer_data.view_center
         return self._cloud_controller.update_render(
@@ -191,7 +217,9 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             return
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return
-        if not self._cloud_controller.has_source_data():
+        if not (
+            self._cloud_controller.has_source_data() and self._cloud_source_reusable()
+        ):
             self.state.cloud_projection_next_refresh_utc = None
             self.start_background_cloud_update(reason=reason)
             return
@@ -296,9 +324,9 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if banner:
             self.geosatellite_state.set_error_banner(banner)
         if not payload.get("source_acquired"):
-            self.state.cloud_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
-                seconds=CLOUD_UPDATE_INTERVAL
-            )
+            retry_at = datetime.now(timezone.utc) + timedelta(seconds=CLOUD_UPDATE_INTERVAL)
+            self.state.cloud_next_refresh_utc = retry_at
+            _postpone_source_refresh_due(self.geosatellite_state, retry_at)
         self.state.cloud_projection_next_refresh_utc = None
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True
@@ -330,17 +358,17 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             completed_at=refreshed_at,
             source=sat + ":" + str(getattr(source_key, "provider", "")),
         )
+        refresh_due = refreshed_at + timedelta(seconds=delay)
         banner = str(payload.get("banner", "")).strip()
         self.cloud_state.set_source_ready(
             refreshed_at_utc=refreshed_at,
+            refresh_due_utc=refresh_due,
             satellite=sat or None,
             source_key=source_key,
             banner_text=banner or "Clouds: projecting...",
             altaz_grid=getattr(cloud_source, "altaz_grid", None),
         )
-        self.state.cloud_next_refresh_utc = refreshed_at + timedelta(
-            seconds=delay
-        )
+        self.state.cloud_next_refresh_utc = refresh_due
         self.state.cloud_projection_next_refresh_utc = datetime.now(timezone.utc)
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True
@@ -406,9 +434,9 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         banner = str(payload.get("banner", "")).strip()
         if banner:
             self.cloud_state.set_error_banner(banner)
-        self.state.cloud_next_refresh_utc = datetime.now(timezone.utc) + timedelta(
-            seconds=CLOUD_UPDATE_INTERVAL
-        )
+        retry_at = datetime.now(timezone.utc) + timedelta(seconds=CLOUD_UPDATE_INTERVAL)
+        self.state.cloud_next_refresh_utc = retry_at
+        _postpone_source_refresh_due(self.cloud_state, retry_at)
         self.state.cloud_projection_next_refresh_utc = None
         if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True

@@ -118,6 +118,10 @@ def test_geo_reprojection_reuses_source_until_refresh_due() -> None:
     owner._geo_satellite_source_reusable = lambda: (
         SkyWindowCloudUpdatesMixin._geo_satellite_source_reusable(owner)
     )
+    fetching = [False]
+    owner._geosatellite_controller = SimpleNamespace(
+        is_fetching_source=lambda: fetching[0]
+    )
     now = datetime.now(timezone.utc)
 
     SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
@@ -135,9 +139,24 @@ def test_geo_reprojection_reuses_source_until_refresh_due() -> None:
     SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
     owner.geosatellite_state.source_refresh_due_utc = now - timedelta(seconds=1)
     SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
+    fetching[0] = True
+    SkyWindowCloudUpdatesMixin.reproject_geo_satellite_overlay(owner, "view-change")
 
     assert calls == [
         ("view-change", False),
         ("view-change", True),
         ("view-change", False),
+        # A fetch in progress will publish a source the request can reuse.
+        ("view-change", True),
     ]
+
+
+def test_geo_fetch_failure_extends_source_reuse_until_retry() -> None:
+    owner = _owner((20.0, 90.0))
+    owner.geosatellite_state.source_refresh_due_utc = T
+
+    SkyWindowCloudUpdatesMixin._on_geosatellite_failed(owner, {"banner": "x"})
+
+    assert owner.geosatellite_state.source_refresh_due_utc == (
+        owner.state.cloud_next_refresh_utc
+    )

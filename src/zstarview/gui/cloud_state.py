@@ -25,6 +25,8 @@ class CloudImageState:
     banner_text: str | None = None
     current_satellite: str | None = None
     source_refreshed_at_utc: datetime | None = None
+    # Until this time the acquired source may be reprojected without a refetch.
+    source_refresh_due_utc: datetime | None = None
     last_az: float | None = None
     last_time_utc: datetime | None = None
     source_key: SourceKey | None = None
@@ -73,12 +75,14 @@ class CloudImageState:
         self,
         *,
         refreshed_at_utc: datetime,
+        refresh_due_utc: datetime | None = None,
         satellite: str | None = None,
         source_key: SourceKey | None = None,
         banner_text: str | None = None,
         altaz_grid: Any | None = None,
     ) -> None:
         self.source_refreshed_at_utc = refreshed_at_utc
+        self.source_refresh_due_utc = refresh_due_utc
         if satellite:
             self.current_satellite = str(satellite)
         if source_key is not None:
@@ -99,6 +103,7 @@ class CloudImageState:
         self.altaz_grid = None
         self.meta = None
         self.source_refreshed_at_utc = None
+        self.source_refresh_due_utc = None
         self.last_az = None
         self.last_time_utc = None
         self.source_key = None

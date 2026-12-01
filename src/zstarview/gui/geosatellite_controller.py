@@ -78,6 +78,7 @@ class GeoSatelliteController(QObject):
         self._deferred_projection: _GeoSatelliteRequest | None = None
         # Last source announced through geo_source_ready, with its mode.
         self._published_source: tuple[bool, GeoSatelliteDownloadResult] | None = None
+        self._fetching = False
         self._latest_request_id = 0
         self._active_workers: set[Future[None]] = set()
         self._lock = threading.Lock()
@@ -94,6 +95,11 @@ class GeoSatelliteController(QObject):
     def has_in_flight_update(self) -> bool:
         with self._lock:
             return bool(self._running or self._pending_request is not None or self._active_workers)
+
+    def is_fetching_source(self) -> bool:
+        """Return True while a worker is acquiring a new source image."""
+        with self._lock:
+            return self._fetching
 
     def set_projection_paused(self, paused: bool) -> None:
         with self._lock:
@@ -260,10 +266,16 @@ class GeoSatelliteController(QObject):
         try:
             if download is None:
                 logger.info("Fetching Geo-satellite data (%s)...", request.reason)
-                download = fetch_geo_satellite_source(
-                    target_time_utc=request.target_time_utc,
-                    historical=request.historical,
-                )
+                with self._lock:
+                    self._fetching = True
+                try:
+                    download = fetch_geo_satellite_source(
+                        target_time_utc=request.target_time_utc,
+                        historical=request.historical,
+                    )
+                finally:
+                    with self._lock:
+                        self._fetching = False
                 if self._publish_source(request, download):
                     self.geo_source_ready.emit(
                         {

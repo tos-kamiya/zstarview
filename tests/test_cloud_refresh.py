@@ -167,3 +167,71 @@ def test_clearing_cloud_data_resets_refresh_history() -> None:
             )
             == 300
         )
+
+
+def _native_reprojection_owner(due: datetime | None) -> tuple[Any, list[str]]:
+    calls: list[str] = []
+    owner: Any = SimpleNamespace(
+        cloud_state=CloudImageState(source_refresh_due_utc=due),
+        state=SkyWindowState(render_view_center=(45, 180)),
+        _is_shutting_down=False,
+        _viewport_interaction_active=lambda: False,
+        _geo_satellite_mode_active=lambda: False,
+        _cloud_layer_enabled=lambda: True,
+        _cloud_controller=SimpleNamespace(has_source_data=lambda: True),
+        start_background_cloud_update=lambda reason: calls.append("fetch:" + reason),
+        _on_scheduler_tick=lambda: calls.append("project"),
+    )
+    owner._cloud_source_reusable = lambda: (
+        SkyWindowCloudUpdatesMixin._cloud_source_reusable(owner)
+    )
+    return owner, calls
+
+
+def test_native_reprojection_reuses_source_until_refresh_due() -> None:
+    now = datetime.now(timezone.utc)
+    owner, calls = _native_reprojection_owner(now + timedelta(minutes=5))
+
+    SkyWindowCloudUpdatesMixin.reproject_cloud_overlay(owner, reason="toggle-on")
+
+    assert calls == ["project"]
+    assert owner.state.cloud_projection_next_refresh_utc is not None
+
+
+def test_native_reprojection_fetches_after_refresh_due() -> None:
+    now = datetime.now(timezone.utc)
+    owner, calls = _native_reprojection_owner(now - timedelta(seconds=1))
+
+    SkyWindowCloudUpdatesMixin.reproject_cloud_overlay(owner, reason="toggle-on")
+
+    assert calls == ["fetch:toggle-on"]
+    assert owner.state.cloud_projection_next_refresh_utc is None
+
+
+def test_native_source_ready_records_refresh_due() -> None:
+    owner: Any = SimpleNamespace(
+        cloud_state=CloudImageState(),
+        state=SkyWindowState(render_view_center=(45, 180)),
+        reproject_cloud_overlay=lambda **_: None,
+        _geo_satellite_mode_active=lambda: False,
+    )
+    source = SimpleNamespace(satellite="HIMAWARI")
+    SkyWindowCloudUpdatesMixin._on_cloud_source_ready(
+        owner, {"source_snapshot": OverlaySource(source, T, T)}
+    )
+
+    assert owner.cloud_state.source_refresh_due_utc == T + timedelta(minutes=10)
+    assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=10)
+
+
+def test_native_fetch_failure_extends_source_reuse_until_retry() -> None:
+    owner: Any = SimpleNamespace(
+        cloud_state=CloudImageState(source_refresh_due_utc=T),
+        state=SkyWindowState(render_view_center=(45, 180)),
+        _compositor=SimpleNamespace(invalidate=lambda: None),
+        _safe_request_cloud_repaint=lambda: None,
+    )
+
+    SkyWindowCloudUpdatesMixin._on_cloud_failed(owner, {"banner": "x"})
+
+    assert owner.cloud_state.source_refresh_due_utc == owner.state.cloud_next_refresh_utc

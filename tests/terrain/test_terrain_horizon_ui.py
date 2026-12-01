@@ -2782,6 +2782,7 @@ def test_cloud_failed_preserves_last_visible_cloud_frame() -> None:
     dummy.cloud_state = SimpleNamespace(
         image=object(),
         banner_text=None,
+        source_refresh_due_utc=None,
         set_error_banner=lambda text: calls.append(f"banner:{text}"),
     )
     dummy._safe_request_cloud_repaint = lambda: calls.append("repaint")
@@ -2801,6 +2802,7 @@ def test_cloud_failed_repaints_status_line_during_interaction() -> None:
     dummy.cloud_state = SimpleNamespace(
         image=object(),
         banner_text=None,
+        source_refresh_due_utc=None,
         set_error_banner=lambda text: calls.append(f"banner:{text}"),
     )
     dummy._safe_request_cloud_repaint = lambda: calls.append("repaint")
