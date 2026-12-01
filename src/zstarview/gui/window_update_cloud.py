@@ -37,6 +37,26 @@ def _postpone_source_refresh_due(
         state.source_refresh_due_utc = max(state.source_refresh_due_utc, retry_at)
 
 
+def _source_refresh_times(
+    state: CloudImageState | GeoSatelliteState,
+    source: OverlaySource[object],
+    *,
+    schedule_source: str,
+) -> tuple[datetime, datetime]:
+    """Return a new source's refresh time and its next-fetch deadline.
+
+    The deadline is also how long the source may be reprojected without a
+    refetch.
+    """
+    refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
+    delay = state.refresh_schedule.next_delay_seconds(
+        observed_at=source.observed_at_utc,
+        completed_at=refreshed_at,
+        source=schedule_source,
+    )
+    return refreshed_at, refreshed_at + timedelta(seconds=delay)
+
+
 class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
     def request_cloud_projection_update(self, *, reason: str) -> None:
         _request_cloud_projection_update(
@@ -239,13 +259,11 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
 
     def _on_geosatellite_source_ready(self, payload: dict) -> None:
         source: OverlaySource[GeoSatelliteDownloadResult] = payload["source_snapshot"]
-        refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
-        delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
-            observed_at=source.observed_at_utc,
-            completed_at=refreshed_at,
-            source="geo-satellite:" + str(source.data.kind),
+        refreshed_at, refresh_due = _source_refresh_times(
+            self.geosatellite_state,
+            source,
+            schedule_source="geo-satellite:" + str(source.data.kind),
         )
-        refresh_due = refreshed_at + timedelta(seconds=delay)
         banner = str(payload.get("banner", "")).strip()
         self.geosatellite_state.set_source_ready(
             refreshed_at_utc=refreshed_at,
@@ -352,13 +370,11 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         cloud_source = source.data
         sat = str(getattr(cloud_source, "satellite", "")).strip()
         source_key = getattr(cloud_source, "source_key", None)
-        refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
-        delay = self.cloud_state.refresh_schedule.next_delay_seconds(
-            observed_at=source.observed_at_utc,
-            completed_at=refreshed_at,
-            source=sat + ":" + str(getattr(source_key, "provider", "")),
+        refreshed_at, refresh_due = _source_refresh_times(
+            self.cloud_state,
+            source,
+            schedule_source=sat + ":" + str(getattr(source_key, "provider", "")),
         )
-        refresh_due = refreshed_at + timedelta(seconds=delay)
         banner = str(payload.get("banner", "")).strip()
         self.cloud_state.set_source_ready(
             refreshed_at_utc=refreshed_at,
