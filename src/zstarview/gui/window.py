@@ -17,6 +17,7 @@ from typing import Any, Union
 import astropy.time
 from PySide6.QtCore import (
     QEvent,
+    QObject,
     QPoint,
     QRect,
     QSize,
@@ -36,6 +37,7 @@ from PySide6.QtGui import (
     QIcon,
     QPaintEvent,
     QResizeEvent,
+    QWindow,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -328,10 +330,26 @@ class SkyWindowCoreMixin(
         if event.type() == QEvent.Type.WindowStateChange:
             self._sync_display_updates_paused()
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            event.type() == QEvent.Type.Expose
+            and isinstance(watched, QWindow)
+            and watched is self.windowHandle()
+            and getattr(self, "_startup_window_shown", False)
+        ):
+            # A positive expose establishes that Qt reports exposure for this window.
+            if watched.isExposed():
+                self.state.window_was_exposed = True
+            self._sync_display_updates_paused()
+        return super().eventFilter(watched, event)
+
     def _sync_display_updates_paused(self) -> None:
         if not getattr(self, "_startup_window_shown", False) or self._is_shutting_down:
             return
-        paused = self.isMinimized() or not self.isVisible()
+        handle = self.windowHandle()
+        paused = self.isMinimized() or not self.isVisible() or (
+            self.state.window_was_exposed and handle is not None and not handle.isExposed()
+        )
         if paused == self.state.display_updates_paused:
             return
         self.state.display_updates_paused = paused

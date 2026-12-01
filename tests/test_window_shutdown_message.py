@@ -136,3 +136,37 @@ def test_begin_shutdown_logs_user_initiated_shutdown(caplog) -> None:
         window_module.SkyWindowCoreMixin._begin_shutdown(dummy)
 
     assert "Shutdown requested; closing application." in caplog.text
+
+
+def test_display_updates_follow_window_exposure() -> None:
+    exposed = False
+    transitions: list[bool | str] = []
+    handle = SimpleNamespace(isExposed=lambda: exposed)
+    owner = SimpleNamespace(
+        _startup_window_shown=True,
+        _is_shutting_down=False,
+        _geosatellite_controller=SimpleNamespace(
+            set_projection_paused=transitions.append
+        ),
+        state=SimpleNamespace(
+            display_updates_paused=False, window_was_exposed=False
+        ),
+        isMinimized=lambda: False,
+        isVisible=lambda: True,
+        windowHandle=lambda: handle,
+        _on_scheduler_tick=lambda: transitions.append("tick"),
+        request_client_update=lambda: transitions.append("paint"),
+    )
+
+    sync = window_module.SkyWindowCoreMixin._sync_display_updates_paused
+    sync(owner)
+    assert transitions == []
+
+    owner.state.window_was_exposed = True
+    sync(owner)
+    sync(owner)
+    assert transitions == [True]
+
+    exposed = True
+    sync(owner)
+    assert transitions == [True, False, "tick", "paint"]

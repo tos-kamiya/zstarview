@@ -30,6 +30,7 @@ class SkyWindowState:
     render_view_center: ViewCenterAltAz
     rotation_step: float = 5.0
     interaction_idle_ms: int = 300
+    window_was_exposed: bool = False
     display_updates_paused: bool = False
     precipitation_projection_pending: bool = False
     interaction_mode: bool = False
