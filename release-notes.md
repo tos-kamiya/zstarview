@@ -1,5 +1,26 @@
 # zstarview Release Notes
 
+## 2.4.1
+
+- Save power while the viewer is not visible: when the window is
+  minimized or hidden, or the window system reports that it is not
+  exposed (for example fully covered, depending on the platform), stop
+  redrawing the sky and projecting clouds and precipitation. Data
+  downloads continue, and the view catches up with the latest data
+  when the window is shown again.
+- While dragging or zooming the view, also skip clouds, Geo-satellite
+  images, artificial satellites, aircraft, tropical cyclones, and
+  meteors, in addition to star twinkling and precipitation. Enabled
+  layers return when the view settles.
+- Changing the view no longer downloads the Geo-satellite image again;
+  the image already received is redrawn for the new view until its
+  next scheduled refresh.
+- Turning clouds back on after the data has gone stale downloads fresh
+  cloud data first, instead of showing old clouds until the next
+  refresh. This applies to Himawari, GOES, and Geo-satellite clouds.
+- After resizing the window, Geo-satellite clouds are redrawn for the
+  new size even when a drawing for the old size finishes late.
+
 ## 2.4.0
 
 - Set the vertical viewing angle with `-v` / `--vertical-fov-deg` in the
