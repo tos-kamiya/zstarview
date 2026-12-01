@@ -395,7 +395,7 @@ def test_build_window_menu_flattens_file_actions_for_frameless(monkeypatch) -> N
         toggle_road_lights=lambda: None,
         toggle_fullscreen=lambda: None,
         square_client_area=lambda: None,
-        toggle_square_window=lambda: None,
+        restore_window_aspect_ratio=lambda: None,
         _restore_default_window_size=lambda: None,
         _fit_client_area_to_screen=lambda: None,
         _request_application_quit=lambda: None,
@@ -427,7 +427,7 @@ def test_build_window_menu_flattens_file_actions_for_frameless(monkeypatch) -> N
 
     assert root_titles == ["Search", "Layers", "View Direction", "Help"]
     assert root_actions == [
-        "Square Window",
+        "Restore Aspect Ratio",
         "Default Window Size",
         "Fit to Screen",
         "Fullscreen",
@@ -502,7 +502,7 @@ def test_build_window_menu_keeps_file_submenu_for_standard_window(monkeypatch) -
         toggle_road_lights=lambda: None,
         toggle_fullscreen=lambda: None,
         square_client_area=lambda: None,
-        toggle_square_window=lambda: None,
+        restore_window_aspect_ratio=lambda: None,
         _restore_default_window_size=lambda: None,
         _fit_client_area_to_screen=lambda: None,
         _request_application_quit=lambda: None,
@@ -540,7 +540,7 @@ def test_build_window_menu_keeps_file_submenu_for_standard_window(monkeypatch) -
     assert root_titles == ["File", "Search", "Layers", "View Direction", "Help"]
     assert root_actions == []
     assert file_actions[:5] == [
-        "Square Window",
+        "Restore Aspect Ratio",
         "Default Window Size",
         "Fit to Screen",
         "Fullscreen",
@@ -615,7 +615,7 @@ def test_build_window_menu_groups_layers_by_sky_and_ground(monkeypatch) -> None:
         toggle_earth_guide=lambda: None,
         toggle_fullscreen=lambda: None,
         square_client_area=lambda: None,
-        toggle_square_window=lambda: None,
+        restore_window_aspect_ratio=lambda: None,
         _restore_default_window_size=lambda: None,
         _open_view_direction_dialog=lambda: None,
         _fit_client_area_to_screen=lambda: None,
@@ -735,7 +735,7 @@ def test_build_window_menu_disables_water_surface_when_terrain_horizon_off(
         toggle_road_lights=lambda: None,
         toggle_fullscreen=lambda: None,
         square_client_area=lambda: None,
-        toggle_square_window=lambda: None,
+        restore_window_aspect_ratio=lambda: None,
         _restore_default_window_size=lambda: None,
         _open_view_direction_dialog=lambda: None,
         _fit_client_area_to_screen=lambda: None,
@@ -846,22 +846,22 @@ def test_vmag_limit_menu_text_formats_current_limit() -> None:
     assert SkyWindow._vmag_limit_menu_text(dummy) == "Vmag limit 6.5"
 
 
-def test_square_window_action_resizes_client_area_once() -> None:
+def test_restore_aspect_ratio_action_resizes_client_area_once() -> None:
     calls: list[tuple[int, int]] = []
     request_calls: list[str] = []
     dummy = SimpleNamespace()
-    dummy.square_client_area = lambda: calls.append((640, 640))
+    dummy.restore_client_aspect_ratio = lambda: calls.append((640, 640))
     dummy.request_client_update = lambda: request_calls.append("request")
-    dummy._action_square_window = _DummyAction(False)
+    dummy._action_restore_aspect_ratio = _DummyAction(False)
 
-    SkyWindow.toggle_square_window(dummy)
+    SkyWindow.restore_window_aspect_ratio(dummy)
 
     assert calls == [(640, 640)]
     assert request_calls == ["request"]
-    assert dummy._action_square_window.isEnabled() is True
+    assert dummy._action_restore_aspect_ratio.isEnabled() is True
 
 
-def test_square_client_area_resizes_height_to_match_width() -> None:
+def test_resize_client_area_compensates_for_window_chrome() -> None:
     calls: list[tuple[int, int]] = []
     dummy = SimpleNamespace()
     dummy._target_client_size = (640, 480)
@@ -879,6 +879,23 @@ def test_square_client_area_resizes_height_to_match_width() -> None:
     assert calls == [(1000, 1020)]
 
 
+def test_restore_aspect_ratio_resizes_to_the_configured_fov() -> None:
+    calls: list[tuple[int, int]] = []
+    dummy = SimpleNamespace(
+        viewer_data=SimpleNamespace(vertical_fov_deg=45.0, edge_fov_deg=90.0),
+        isFullScreen=lambda: False,
+        isMaximized=lambda: False,
+        client_width=lambda: 600,
+        client_height=lambda: 600,
+        _resize_client_area=lambda width, height: calls.append((width, height)),
+    )
+    dummy._window_height_fraction = lambda: SkyWindow._window_height_fraction(dummy)
+
+    SkyWindow.restore_client_aspect_ratio(dummy)
+
+    assert calls == [(600, 300)]
+
+
 def test_restore_default_window_size_uses_default_client_dimensions() -> None:
     calls: list[tuple[int, int]] = []
     dummy = SimpleNamespace()
@@ -886,6 +903,7 @@ def test_restore_default_window_size_uses_default_client_dimensions() -> None:
     dummy.isMaximized = lambda: False
     dummy._resize_client_area = lambda width, height: calls.append((width, height))
 
+    dummy._window_height_fraction = lambda: 1.0
     SkyWindow._restore_default_window_size(dummy)
 
     assert calls == [(window_module.WINDOW_WIDTH, window_module.WINDOW_HEIGHT)]

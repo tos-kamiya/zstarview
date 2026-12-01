@@ -122,7 +122,7 @@ class SkyWindowSharedState(SkyWindowSharedMethods):
     _action_moon_option: QAction | None
     _action_raise_view: QAction | None
     _action_lower_view: QAction | None
-    _action_square_window: QAction | None
+    _action_restore_aspect_ratio: QAction | None
     _action_toggle_akari_ir_bands: QAction | None
     _action_toggle_aircraft: QAction | None
     _action_toggle_asterisms: QAction | None

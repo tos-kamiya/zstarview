@@ -280,12 +280,12 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             triggered=self.toggle_observation_info,
         )
 
-        square_window_action = self._add_menu_action(
+        restore_aspect_ratio_action = self._add_menu_action(
             self.file_menu,
-            "Square Window",
-            triggered=self.toggle_square_window,
+            "Restore Aspect Ratio",
+            triggered=self.restore_window_aspect_ratio,
         )
-        self._action_square_window = square_window_action
+        self._action_restore_aspect_ratio = restore_aspect_ratio_action
         restore_default_size_action = self._add_menu_action(
             self.file_menu,
             "Default Window Size",
@@ -328,7 +328,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
 
         if self._frameless_window:
             self.menu.addSeparator()
-            self.menu.addAction(square_window_action)
+            self.menu.addAction(restore_aspect_ratio_action)
             self.menu.addAction(restore_default_size_action)
             self.menu.addAction(fit_to_screen_action)
             self.menu.addAction(fullscreen_action)
@@ -863,8 +863,8 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             self.start_background_urban_outline_update(reason="toggle-on")
         self.request_client_update()
 
-    def toggle_square_window(self) -> None:
-        self.square_client_area()
+    def restore_window_aspect_ratio(self) -> None:
+        self.restore_client_aspect_ratio()
         self.request_client_update()
 
     def toggle_fullscreen(self) -> None:

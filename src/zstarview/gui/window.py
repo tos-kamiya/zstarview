@@ -694,9 +694,10 @@ class SkyWindowCoreMixin(
         initial_x = 100
         initial_y = 100
         initial_width = WINDOW_WIDTH
-        initial_height = WINDOW_HEIGHT
+        height_fraction = self._window_height_fraction()
+        initial_height = max(1, int(WINDOW_HEIGHT * height_fraction))
         min_width = 400
-        min_height = 400
+        min_height = max(1, int(min_width * height_fraction))
         self.setMinimumSize(min_width, min_height)
         self._window_frame_mode = runtime_options.window_frame_mode
         self._frameless_window = bool(self.FRAMELESS_WINDOW)
@@ -747,7 +748,7 @@ class SkyWindowCoreMixin(
         self._action_toggle_twinkle = None
         self._action_toggle_guidelines = None
         self._action_toggle_observation_info = None
-        self._action_square_window = None
+        self._action_restore_aspect_ratio = None
         self._action_toggle_sky_disc = None
         self._action_raise_view = None
         self._action_lower_view = None
@@ -1220,7 +1221,8 @@ class SkyWindowCoreMixin(
         """Return the window to the application's default client size."""
         if self.isFullScreen() or self.isMaximized():
             self.showNormal()
-        self._resize_client_area(WINDOW_WIDTH, WINDOW_HEIGHT)
+        height = max(1, int(WINDOW_HEIGHT * self._window_height_fraction()))
+        self._resize_client_area(WINDOW_WIDTH, height)
 
     def _fit_client_area_to_screen(self) -> None:
         """Resize the client area to the largest aspect-preserving size on screen."""
@@ -1263,10 +1265,21 @@ class SkyWindowCoreMixin(
             return
         self._resize_client_area(target_client_width, target_client_height)
 
-    def square_client_area(self) -> None:
-        """Resize the client area so width and height match."""
-        side = max(1, min(int(self.client_width()), int(self.client_height())))
-        self._resize_client_area(side, side)
+    def _window_height_fraction(self) -> float:
+        """Return the height-to-width ratio set by the two FOV angles."""
+        vertical_fov = self.viewer_data.vertical_fov_deg
+        if vertical_fov is None:
+            return 1.0
+        return vertical_fov / self.viewer_data.edge_fov_deg
+
+    def restore_client_aspect_ratio(self) -> None:
+        """Fit the FOV aspect ratio inside the current client area."""
+        if self.isFullScreen() or self.isMaximized():
+            self.showNormal()
+        height_fraction = self._window_height_fraction()
+        width = max(1, min(self.client_width(), int(self.client_height() / height_fraction)))
+        height = max(1, int(width * height_fraction))
+        self._resize_client_area(width, height)
 
     def _install_window_host(self) -> None:
         """Install the host-specific window chrome around the shared client widget."""
