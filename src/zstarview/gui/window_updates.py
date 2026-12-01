@@ -113,21 +113,23 @@ class SkyWindowUpdatesMixin(
             self.request_client_update()
         if self._viewport_interaction_active():
             return
-        current_time = self._current_time_obj()
-        current_second = int(float(current_time.unix))
-        if current_second % 2 == 0:
-            self._publish_dynamic_display_tick(current_second)
+        display_active = not self.state.display_updates_paused
+        current_second = None
+        if display_active:
+            current_time = self._current_time_obj()
+            current_second = int(float(current_time.unix))
+            if current_second % 2 == 0:
+                self._publish_dynamic_display_tick(current_second)
         background_updates_busy = self._background_updates_busy()
-        next_even_second = (current_second // 2 + 1) * 2
-        self._request_dynamic_planet_update(
-            Time(next_even_second, format="unix")
-        )
-
-        if self._schedule_sky_refresh(now_utc, busy=background_updates_busy):
-            return
+        if current_second is not None:
+            next_even_second = (current_second // 2 + 1) * 2
+            self._request_dynamic_planet_update(Time(next_even_second, format="unix"))
+            if self._schedule_sky_refresh(now_utc, busy=background_updates_busy):
+                return
         if self._schedule_source_refresh(now_utc, busy=background_updates_busy):
             return
-        self._schedule_overlay_projection()
+        if display_active:
+            self._schedule_overlay_projection()
 
     def _schedule_sky_refresh(self, now_utc: datetime, *, busy: bool) -> bool:
         if busy:
@@ -314,6 +316,9 @@ class SkyWindowUpdatesMixin(
         return False
 
     def _schedule_overlay_projection(self) -> None:
+        if self.state.precipitation_projection_pending:
+            self._project_pending_precipitation()
+
         # Lowest-priority idle work for overlays that are not part of the display tick.
         if (
             self._tropical_cyclone_layer_enabled()

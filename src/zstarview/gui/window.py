@@ -16,6 +16,7 @@ from typing import Any, Union
 
 import astropy.time
 from PySide6.QtCore import (
+    QEvent,
     QPoint,
     QRect,
     QSize,
@@ -310,12 +311,33 @@ class SkyWindowCoreMixin(
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._startup_window_shown = True
+        self._sync_display_updates_paused()
         self._maybe_release_startup_input_block()
         if self._frameless_window or self._client_geometry_sync_done:
             return
         self._client_geometry_sync_done = True
         target_client_width, target_client_height = self._target_client_size
         self._resize_client_area(target_client_width, target_client_height)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._sync_display_updates_paused()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._sync_display_updates_paused()
+
+    def _sync_display_updates_paused(self) -> None:
+        if not getattr(self, "_startup_window_shown", False) or self._is_shutting_down:
+            return
+        paused = self.isMinimized() or not self.isVisible()
+        if paused == self.state.display_updates_paused:
+            return
+        self.state.display_updates_paused = paused
+        if not paused:
+            self._on_scheduler_tick()
+            self.request_client_update()
 
     def enterEvent(self, event) -> None:
         self._landscape_cursor_inside = True
@@ -2286,7 +2308,7 @@ class SkyWindowCoreMixin(
     def _on_asterism_check_tick(self) -> None:
         if self._is_shutting_down:
             return
-        if not self.show_asterisms:
+        if self.state.display_updates_paused or not self.show_asterisms:
             return
         if self.state.mouse_pos is None or self.state.celestial_data is None:
             return

@@ -136,7 +136,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         self.start_background_geo_satellite_update(reason=reason)
 
     def _start_cloud_projection_update(self, reason: str = "manual") -> bool:
-        if self._is_shutting_down:
+        if self._is_shutting_down or self.state.display_updates_paused:
             return False
         if self._viewport_interaction_active():
             return False
@@ -183,7 +183,8 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             self.start_background_cloud_update(reason=reason)
             return
         self.state.cloud_projection_next_refresh_utc = datetime.now(timezone.utc)
-        self._on_scheduler_tick()
+        if not self.state.display_updates_paused:
+            self._on_scheduler_tick()
 
     def _on_geosatellite_started(self, payload: dict) -> None:
         if bool(payload.get("historical")):
@@ -333,7 +334,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             seconds=delay
         )
         self.state.cloud_projection_next_refresh_utc = datetime.now(timezone.utc)
-        if self.state.interaction_mode:
+        if self.state.interaction_mode or self.state.display_updates_paused:
             self.state.cloud_repaint_deferred = True
         else:
             _request_cloud_projection_update(

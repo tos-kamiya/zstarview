@@ -103,7 +103,7 @@ def test_native_source_success_advances_then_restores_refresh() -> None:
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=15)
 
 
-def test_geo_success_advances_then_restores_refresh() -> None:
+def test_geo_source_success_advances_then_restores_refresh() -> None:
     owner: Any = SimpleNamespace(
         geosatellite_state=GeoSatelliteState(),
         state=SkyWindowState(render_view_center=(45, 180)),
@@ -118,10 +118,10 @@ def test_geo_success_advances_then_restores_refresh() -> None:
         captured_at_utc=T - timedelta(minutes=40),
         refreshed_at_utc=T,
     )
-    SkyWindowCloudUpdatesMixin._on_geosatellite_ready(owner, payload)
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=5)
     payload["refreshed_at_utc"] = T + timedelta(minutes=5)
-    SkyWindowCloudUpdatesMixin._on_geosatellite_ready(owner, payload)
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=15)
 
 

@@ -42,6 +42,8 @@ class _SchedulerProbe(SkyWindowUpdatesMixin):
             sky_update_pending=False,
             pending_star_vmag_limit=None,
             viewport_interaction_mode=False,
+            display_updates_paused=False,
+            precipitation_projection_pending=False,
             celestial_data=None,
             sky_next_refresh_utc=None,
             sky_disc_next_refresh_utc=None,
@@ -347,3 +349,24 @@ def test_scheduler_tick_skips_star_refresh_when_full_updates_are_as_fast() -> No
     probe._on_scheduler_tick()
 
     assert probe.start_calls == []
+
+def test_scheduler_pauses_display_but_keeps_due_source_refresh() -> None:
+    probe = _SchedulerProbe()
+    due = datetime.now(timezone.utc) - timedelta(seconds=1)
+    probe.state.display_updates_paused = True
+    probe.state.sky_next_refresh_utc = due
+    probe.state.cloud_next_refresh_utc = due
+    probe.state.precipitation_projection_pending = True
+
+    probe._on_scheduler_tick()
+
+    assert [name for name, _ in probe.start_calls] == ["cloud"]
+    assert probe.state.sky_next_refresh_utc == due
+    assert probe.state.dynamic_display_second is None
+    assert probe.state.precipitation_projection_pending
+
+    probe._cloud_controller._busy = False
+    probe.state.display_updates_paused = False
+    probe._on_scheduler_tick()
+
+    assert [name for name, _ in probe.start_calls] == ["cloud", "sky"]

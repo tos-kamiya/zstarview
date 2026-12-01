@@ -642,15 +642,22 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         self.precipitation_status = "loading"
         self.request_client_update()
 
-    def _on_precipitation_source_ready(self, snapshot: PrecipitationSnapshot) -> None:
+    def _on_precipitation_source_ready(self, _snapshot: PrecipitationSnapshot) -> None:
         if self._is_shutting_down:
             return
         self.state.precipitation_next_refresh_utc = datetime.now(
             timezone.utc
         ) + timedelta(seconds=PRECIPITATION_REFRESH_SECONDS)
+        self.state.precipitation_projection_pending = True
+        self._project_pending_precipitation()
+
+    def _project_pending_precipitation(self) -> None:
+        if self.state.display_updates_paused or self._viewport_interaction_active():
+            return
         controller = self._precipitation_controller
         if controller is not None and self._precipitation_layer_enabled():
-            controller.project(snapshot=snapshot, viewer_data=self.viewer_data)
+            self.state.precipitation_projection_pending = False
+            controller.project_cached(viewer_data=self.viewer_data)
 
     def _precipitation_projection_is_current(self, payload: dict) -> bool:
         controller = self._precipitation_controller

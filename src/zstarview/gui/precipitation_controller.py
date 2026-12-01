@@ -81,6 +81,11 @@ class PrecipitationController(QObject):
         if not self._stopping:
             self.precipitation_source_ready.emit(snapshot)
 
+    def project_cached(self, *, viewer_data: ViewerData) -> None:
+        cached_source = self._cached_source
+        if cached_source is not None:
+            self.project(snapshot=cached_source[1], viewer_data=viewer_data)
+
     def project(self, *, snapshot: PrecipitationSnapshot, viewer_data: ViewerData) -> None:
         if self._stopping:
             return
