@@ -300,6 +300,7 @@ def _build_viewer_data(args: Any, location: Any) -> ViewerData:
         (location.lat, location.lon, location.tz),
         (args.view_center_alt, args.view_center_az % 360.0),
         edge_fov_deg=args.edge_fov_deg,
+        vertical_fov_deg=getattr(args, "vertical_fov_deg", None),
         content_fov_deg=args.content_fov_deg,
         ground_elevation_m=location.ground_elevation_m,
         location_height_label=location.location_height_label,
@@ -873,6 +874,7 @@ def export_replay_sequence(args: Any) -> int:
         int(args.image_size[1]),
         viewer.view_alt_deg,
         edge_fov_deg=viewer.edge_fov_deg,
+        vertical_fov_deg=viewer.vertical_fov_deg,
         content_fov_deg=viewer.content_fov_deg,
     )
     ridge_overlay_image = None

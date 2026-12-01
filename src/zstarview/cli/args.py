@@ -42,10 +42,10 @@ ImageSizeArg = tuple[int, int]
 _VMAG_MULTIPLIER_MIN = 10.0**0.2
 _VMAG_MULTIPLIER_MAX = 10.0**0.4
 SKY_OPACITY_DEFAULT = 0.3
-_EDGE_FOV_MIN = 0.0
+_EDGE_FOV_MIN = 30.0
 _EDGE_FOV_MAX = 135.0
-_CONTENT_FOV_MIN = 90.0
-_CONTENT_FOV_MAX = 135.0
+_CONTENT_FOV_MIN = 30.0
+_CONTENT_FOV_MAX = 160.0
 _COMMITTED_VMAG_LIMIT_MAX = 10.5
 _URBAN_OUTLINE_MAX_CANDIDATES_DEFAULT = 5000
 _ROAD_LIGHT_MAX_CANDIDATES_DEFAULT = 5000
@@ -226,11 +226,17 @@ def _parse_edge_fov_deg(value: str) -> float:
         out = float(value)
     except (TypeError, ValueError) as exc:
         raise argparse.ArgumentTypeError(f"Invalid edge FOV: {value!r}") from exc
-    if not (_EDGE_FOV_MIN < out <= _EDGE_FOV_MAX):
+    if not (_EDGE_FOV_MIN <= out <= _EDGE_FOV_MAX):
         raise argparse.ArgumentTypeError(
-            f"Value must be greater than {_EDGE_FOV_MIN:.0f} and at most {_EDGE_FOV_MAX:.0f} degrees."
+            f"Value must be at least {_EDGE_FOV_MIN:.0f} and at most {_EDGE_FOV_MAX:.0f} degrees."
         )
     return out
+
+
+def _parse_vertical_fov_deg(value: str) -> float | None:
+    if value == "auto":
+        return None
+    return _parse_edge_fov_deg(value)
 
 
 def _parse_bool(value: str) -> bool:
@@ -576,18 +582,21 @@ def add_observing_arguments(
         type=_parse_edge_fov_deg,
         default=90.0,
         help=(
-            "Projected edge field of view in degrees (default: 90). "
-            "This controls how angular distance maps to the window edge."
+            "Angle corresponding to the projection radius in degrees (30-135, default: 90). "
+            "Twice this value sets the horizontal reference arc."
         ),
+    )
+    parser.add_argument(
+        "--vertical-fov-deg",
+        type=_parse_vertical_fov_deg,
+        default=None,
+        help="Angle from the view center to the top edge in wide windows (default: auto).",
     )
     parser.add_argument(
         "--content-fov-deg",
         type=_parse_content_fov_deg,
-        default=115.0,
-        help=(
-            "Shared overscan content FOV in degrees (allowed: 90-135, default: 115). "
-            "The window edge remains fixed at 90 degrees from the view center."
-        ),
+        default=None,
+        help="Overscan angle in degrees (30-160, default: edge FOV + 25).",
     )
     parser.add_argument(
         "--height-add-m",
@@ -1078,6 +1087,7 @@ def _organize_cli_help_groups(
             "--view-center-az",
             "--view-center-alt",
             "--edge-fov-deg",
+            "--vertical-fov-deg",
             "--content-fov-deg",
             "--height-add-m",
             "--use-building-top",
@@ -1715,6 +1725,7 @@ def _validate_dataset_query_compatibility(
             or has_non_default("view_center_az")
             or has_non_default("view_center_alt")
             or has_non_default("content_fov_deg")
+            or has_non_default("vertical_fov_deg")
             or has_non_default("observer_height_m")
             or has_non_default("sky_opacity")
             or has_non_default("sky_disc_altaz_rings")
@@ -1783,8 +1794,13 @@ def _validate_fov_relationship(
 ) -> None:
     edge_fov_deg = getattr(args, "edge_fov_deg", None)
     content_fov_deg = getattr(args, "content_fov_deg", None)
-    if edge_fov_deg is None or content_fov_deg is None:
+    if edge_fov_deg is None:
         return
+    if content_fov_deg is None:
+        content_fov_deg = args.content_fov_deg = edge_fov_deg + 25.0
+    vertical_fov_deg = args.vertical_fov_deg
+    if vertical_fov_deg is not None and vertical_fov_deg > edge_fov_deg:
+        parser.error("--vertical-fov-deg must be less than or equal to --edge-fov-deg")
     if float(edge_fov_deg) > float(content_fov_deg):
         parser.error("--edge-fov-deg must be less than or equal to --content-fov-deg")
 

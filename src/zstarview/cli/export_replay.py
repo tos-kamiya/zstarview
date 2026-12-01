@@ -67,6 +67,7 @@ def query_cache_ranges(args: Any) -> dict[str, Any]:
                     "view_center_az",
                     "image_size",
                     "edge_fov_deg",
+                    "vertical_fov_deg",
                     "content_fov_deg",
                     "geo_satellite",
                 }

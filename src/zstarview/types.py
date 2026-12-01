@@ -94,6 +94,7 @@ class ViewerData:
     ground_elevation_m: float = 0.0
     location_height_label: str | None = None
     location_height_m: float = 0.0
+    vertical_fov_deg: float | None = None
 
     def __post_init__(self) -> None:
         edge_fov_deg, content_fov_deg = _normalize_edge_and_content_fov(

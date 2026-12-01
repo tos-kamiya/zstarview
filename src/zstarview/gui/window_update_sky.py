@@ -47,6 +47,7 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
             max(2, int(self.client_height())),
             self.viewer_data.view_alt_deg,
             edge_fov_deg=self.viewer_data.edge_fov_deg,
+            vertical_fov_deg=self.viewer_data.vertical_fov_deg,
             content_fov_deg=self.viewer_data.content_fov_deg,
         )
         if (
@@ -119,6 +120,7 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
             max(2, int(self.client_height())),
             self.viewer_data.view_alt_deg,
             edge_fov_deg=self.viewer_data.edge_fov_deg,
+            vertical_fov_deg=self.viewer_data.vertical_fov_deg,
             content_fov_deg=self.viewer_data.content_fov_deg,
         )
         if (
@@ -412,6 +414,7 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
                 max(2, int(self.client_height())),
                 self.viewer_data.view_alt_deg,
                 edge_fov_deg=self.viewer_data.edge_fov_deg,
+                vertical_fov_deg=self.viewer_data.vertical_fov_deg,
                 content_fov_deg=self.viewer_data.content_fov_deg,
             ),
             delta_t=self.delta_t,
@@ -459,6 +462,7 @@ class SkyWindowSkyUpdatesMixin(SkyWindowSharedState):
                 max(2, int(self.client_height())),
                 self.viewer_data.view_alt_deg,
                 edge_fov_deg=self.viewer_data.edge_fov_deg,
+                vertical_fov_deg=self.viewer_data.vertical_fov_deg,
                 content_fov_deg=self.viewer_data.content_fov_deg,
             ),
             star_catalog=star_catalog,

@@ -70,6 +70,7 @@ def _render_image(
         height,
         viewer.view_alt_deg,
         edge_fov_deg=viewer.edge_fov_deg,
+        vertical_fov_deg=viewer.vertical_fov_deg,
         content_fov_deg=viewer.content_fov_deg,
     )
     painter = QPainter(image)

@@ -174,6 +174,7 @@ def prepare_window_viewer_data(
     location_height_label: str | None,
     location_height_m: float,
     height_add_m: float,
+    vertical_fov_deg: float | None = None,
 ) -> ViewerData:
     """Build the viewer input consumed by SkyWindow."""
     lat, lon, tz_name = city_data
@@ -185,6 +186,7 @@ def prepare_window_viewer_data(
         city_name=city_name,
         view_center=view_center,
         edge_fov_deg=float(edge_fov_deg),
+        vertical_fov_deg=vertical_fov_deg,
         content_fov_deg=float(content_fov_deg),
         observer_height_m=location_height_m + height_add_m,
         height_add_m=height_add_m,

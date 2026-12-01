@@ -387,6 +387,7 @@ def _run_export(args: Any) -> None:
             max(2, int(image_size[1])),
             viewer_data.view_alt_deg,
             edge_fov_deg=viewer_data.edge_fov_deg,
+            vertical_fov_deg=viewer_data.vertical_fov_deg,
             content_fov_deg=viewer_data.content_fov_deg,
         ),
         star_catalog=star_catalog,
@@ -780,6 +781,7 @@ def _run_export(args: Any) -> None:
                 int(image_size[1]),
                 float(viewer_data.view_alt_deg),
                 edge_fov_deg=float(viewer_data.edge_fov_deg),
+                vertical_fov_deg=viewer_data.vertical_fov_deg,
                 content_fov_deg=float(viewer_data.content_fov_deg),
             )
             sun_altaz = next(

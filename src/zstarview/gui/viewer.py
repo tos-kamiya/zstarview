@@ -201,6 +201,7 @@ class _StartupBootstrap(QObject):
                 (city.lat, city.lon, city.tz),
                 self._view_center,
                 edge_fov_deg=float(getattr(self._args, "edge_fov_deg", 90.0)),
+                vertical_fov_deg=getattr(self._args, "vertical_fov_deg", None),
                 content_fov_deg=float(getattr(self._args, "content_fov_deg", 115.0)),
                 ground_elevation_m=city.ground_elevation_m,
                 location_height_label=city.location_height_label,
@@ -856,6 +857,7 @@ def _main(
             city_name="Loading...",
             view_center=view_center,
             edge_fov_deg=args.edge_fov_deg,
+            vertical_fov_deg=getattr(args, "vertical_fov_deg", None),
             content_fov_deg=args.content_fov_deg,
             observer_height_m=1.7
             if args.observer_height_m is None

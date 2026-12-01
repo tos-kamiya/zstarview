@@ -2276,6 +2276,7 @@ class SkyWindowCoreMixin(
             self.client_height(),
             render_viewer.view_center[0],
             edge_fov_deg=render_viewer.edge_fov_deg,
+            vertical_fov_deg=render_viewer.vertical_fov_deg,
             content_fov_deg=render_viewer.content_fov_deg,
         )
         highlighted = render_stars.find_highlighted_object(

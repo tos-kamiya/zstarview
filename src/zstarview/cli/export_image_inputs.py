@@ -159,6 +159,7 @@ def _build_window_inputs_from_args(
         (city.lat, city.lon, city.tz),
         view_center,
         edge_fov_deg=args.edge_fov_deg,
+        vertical_fov_deg=getattr(args, "vertical_fov_deg", None),
         content_fov_deg=args.content_fov_deg,
         ground_elevation_m=city.ground_elevation_m,
         location_height_label=city.location_height_label,

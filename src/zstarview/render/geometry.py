@@ -52,6 +52,7 @@ def get_screen_geometry(
     *,
     edge_fov_deg: float = 95.0,
     content_fov_deg: float = 115.0,
+    vertical_fov_deg: float | None = None,
 ) -> ScreenGeometry:
     """Calculate circular viewport geometry."""
     margin_x = 0
@@ -62,20 +63,23 @@ def get_screen_geometry(
     edge_fov = max(1.0e-6, float(edge_fov_deg))
     content_fov = max(edge_fov, float(content_fov_deg))
 
-    if width_px >= height_px:
-        r_height = int(avail_h / (1.0 + alt / 90.0))
-        r_width = avail_w // 2
-        radius_px = max(1, min(r_width, r_height))
-        center = (int(width_px) // 2, margin_y + radius_px)
+    vertical_fov = edge_fov if vertical_fov_deg is None else vertical_fov_deg
+    top_fraction = vertical_fov / edge_fov
+    # Express the aspect ratio relative to the wide/portrait boundary.
+    relative_aspect = width_px / max(1, height_px) * top_fraction
+    if relative_aspect >= 1.0:
+        # At the boundary the width limit puts the center halfway down.
+        # Limit the altitude adjustment so that the height cap agrees there.
+        layout_angle = 90.0 if vertical_fov == edge_fov else vertical_fov
+        altitude_adjustment = max(-0.5, min(1.0, alt / layout_angle))
+        radius_height = avail_h / (1.0 + altitude_adjustment) / top_fraction
+        radius_px = max(1, min(avail_w // 2, int(radius_height)))
+        center = (int(width_px) // 2, max(1, int(radius_px * top_fraction)))
     else:
-        edge_radius = float(avail_h) / 2.0
-        content_fit_edge_radius = edge_radius * edge_fov / content_fov
-        aspect_ratio = float(max(1, int(width_px))) / float(max(1, int(height_px)))
-        if aspect_ratio <= 0.5:
-            radius = content_fit_edge_radius
-        else:
-            t = (aspect_ratio - 0.5) / 0.5
-            radius = content_fit_edge_radius + (edge_radius - content_fit_edge_radius) * t
+        content_fit_radius = avail_h / 2.0 * edge_fov / content_fov
+        boundary_radius = avail_h / 2.0 / top_fraction
+        t = max(0.0, (relative_aspect - 0.5) / 0.5)
+        radius = content_fit_radius + (boundary_radius - content_fit_radius) * t
         radius_px = max(1, int(radius))
         center = (int(width_px) // 2, int(height_px) // 2)
     return ScreenGeometry(center, radius_px)

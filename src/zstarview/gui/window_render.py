@@ -354,6 +354,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             fast_frame_size.height(),
             frame.viewer.view_center[0],
             edge_fov_deg=frame.viewer.edge_fov_deg,
+            vertical_fov_deg=frame.viewer.vertical_fov_deg,
             content_fov_deg=frame.viewer.content_fov_deg,
         )
         fast_frame = FrameContext(
@@ -716,6 +717,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             city_name=self.viewer_data.city_name,
             view_center=self.state.render_view_center,
             edge_fov_deg=self.viewer_data.edge_fov_deg,
+            vertical_fov_deg=getattr(self.viewer_data, "vertical_fov_deg", None),
             content_fov_deg=self.viewer_data.content_fov_deg,
             observer_height_m=self.viewer_data.observer_height_m,
             height_add_m=self.viewer_data.height_add_m,
@@ -730,6 +732,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             int(self.client_height()),
             viewer.view_center[0],
             edge_fov_deg=viewer.edge_fov_deg,
+            vertical_fov_deg=viewer.vertical_fov_deg,
             content_fov_deg=viewer.content_fov_deg,
         )
         time_obj = self.state.dynamic_display_time
@@ -750,6 +753,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             city_name=self.viewer_data.city_name,
             view_center=self.state.render_view_center,
             edge_fov_deg=self.viewer_data.edge_fov_deg,
+            vertical_fov_deg=getattr(self.viewer_data, "vertical_fov_deg", None),
             content_fov_deg=self.viewer_data.content_fov_deg,
             observer_height_m=self.viewer_data.observer_height_m,
             height_add_m=self.viewer_data.height_add_m,
