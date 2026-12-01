@@ -160,3 +160,19 @@ def test_geo_fetch_failure_extends_source_reuse_until_retry() -> None:
     assert owner.geosatellite_state.source_refresh_due_utc == (
         owner.state.cloud_next_refresh_utc
     )
+
+
+def test_geo_stale_generation_result_requests_reprojection() -> None:
+    owner = _owner((20.0, 90.0))
+    owner._disc_generation = 1
+    owner._geo_satellite_mode_active = lambda: True
+    calls: list[str] = []
+    owner.reproject_geo_satellite_overlay = lambda reason="manual": calls.append(reason)
+    image = owner.geosatellite_state.image
+
+    SkyWindowCloudUpdatesMixin._on_geosatellite_ready(
+        owner, {**_payload(20.0, 90.0), "render_generation": 0}
+    )
+
+    assert owner.geosatellite_state.image is image
+    assert calls == ["stale-render"]

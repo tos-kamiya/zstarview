@@ -270,6 +270,9 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
                 payload_generation,
                 current_generation,
             )
+            _request_cloud_projection_update(
+                cast(_CloudProjectionUpdateOwner, self), reason="stale-render"
+            )
             return
         captured_at_utc: datetime = payload["captured_at_utc"]
         if self.geosatellite_state.image_hidden_until_reprojected:
