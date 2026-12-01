@@ -7,6 +7,7 @@ import numpy as np
 
 from zstarview.gui.cloud_state import CloudImageState
 from zstarview.gui.geosatellite_state import GeoSatelliteState
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.window import SkyWindow
 from zstarview.gui.window_state import SkyWindowState
 
@@ -115,19 +116,19 @@ def test_on_cloud_source_ready_schedules_projection_without_immediate_repaint() 
     dummy.state.cloud_repaint_deferred = False
 
     refreshed_at = datetime(2026, 3, 5, 1, 30, tzinfo=timezone.utc)
+    cloud_source = SimpleNamespace(
+        satellite="HIMAWARI", source_key=object(), altaz_grid=object()
+    )
     payload = {
-        "satellite": "HIMAWARI",
-        "source_key": object(),
-        "refreshed_at_utc": refreshed_at,
+        "source_snapshot": OverlaySource(cloud_source, None, refreshed_at),
         "banner": "",
-        "altaz_grid": object(),
     }
 
     SkyWindow._on_cloud_source_ready(dummy, payload)
 
     assert dummy.cloud_state.source_refreshed_at_utc == refreshed_at
     assert dummy.cloud_state.current_satellite == "HIMAWARI"
-    assert dummy.cloud_state.altaz_grid is payload["altaz_grid"]
+    assert dummy.cloud_state.altaz_grid is cloud_source.altaz_grid
     assert projection_calls == ["source-ready"]
     assert dummy.state.cloud_projection_next_refresh_utc is not None
 
@@ -152,7 +153,9 @@ def test_on_geosatellite_source_ready_schedules_projection_without_immediate_rep
 
     refreshed_at = datetime(2026, 3, 5, 1, 30, tzinfo=timezone.utc)
     payload = {
-        "refreshed_at_utc": refreshed_at,
+        "source_snapshot": OverlaySource(
+            SimpleNamespace(kind="infrared"), None, refreshed_at
+        ),
         "banner": "",
     }
 

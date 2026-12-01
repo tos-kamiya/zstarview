@@ -16,6 +16,7 @@ import zstarview.gui.window as window_module
 import zstarview.gui.window_widgets as window_widgets_module
 from zstarview.__about__ import __version__
 from zstarview.cli.args import SKY_OPACITY_DEFAULT
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.terrain_controller import TerrainHorizonController
 from zstarview.gui.window import SkyWindow, SkyWindowCoreMixin
 from zstarview.gui.window_inputs import (
@@ -1242,10 +1243,8 @@ def test_on_aircraft_ready_skips_debug_snapshot_when_disabled(monkeypatch) -> No
     SkyWindowUpdatesMixin._on_aircraft_ready(
         dummy,
         {
-            "snapshots": ["s1"],
+            "source_snapshot": OverlaySource(["s1"], None, refreshed_at),
             "bbox": "bbox",
-            "refreshed_at_utc": refreshed_at,
-            "source": "opensky",
         },
     )
 
@@ -1272,10 +1271,8 @@ def test_on_aircraft_ready_skips_debug_snapshot_for_cache_fresh(
     SkyWindowUpdatesMixin._on_aircraft_ready(
         dummy,
         {
-            "snapshots": ["s1"],
+            "source_snapshot": OverlaySource(["s1"], None, refreshed_at),
             "bbox": "bbox",
-            "refreshed_at_utc": refreshed_at,
-            "source": "cache-fresh",
         },
     )
 

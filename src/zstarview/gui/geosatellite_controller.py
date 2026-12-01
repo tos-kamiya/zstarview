@@ -217,20 +217,14 @@ class GeoSatelliteController(QObject):
                 with self._lock:
                     is_latest = not self._stopping and request_id == self._latest_request_id
                 if is_latest:
-                    refreshed_at = datetime.now(timezone.utc)
                     self.geo_source_ready.emit(
                         {
                             "source_snapshot": OverlaySource(
                                 download,
                                 download.captured_at_utc or download.fetched_at_utc,
-                                refreshed_at,
+                                datetime.now(timezone.utc),
                             ),
-                            "download": download,
-                            "captured_at_utc": download.captured_at_utc,
-                            "fetched_at_utc": download.fetched_at_utc,
-                            "refreshed_at_utc": refreshed_at,
                             "banner": "Geo-sat + Projecting",
-                            "historical": historical,
                         }
                     )
 

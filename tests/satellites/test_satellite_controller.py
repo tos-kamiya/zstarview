@@ -257,7 +257,7 @@ def test_horizons_partial_records_are_emitted_progressively() -> None:
     emitted_names = [
         [
             record["OBJECT_NAME"]
-            for record in payload["records_by_group"][SATELLITE_HORIZONS_CACHE_KEY]
+            for record in payload["source_snapshot"].data[SATELLITE_HORIZONS_CACHE_KEY]
         ]
         for payload in ready_payloads
     ]

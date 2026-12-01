@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from astropy.time import Time
 
+from ..aircraft.types import AircraftSnapshot
 from ..aircraft_constants import AIRCRAFT_PREDICTION_REFRESH_INTERVAL_SECONDS
 from ..overlay_time import (
     overlay_availability_for_delta,
@@ -13,6 +14,7 @@ from ..overlay_time import (
 )
 from ..precipitation import PRECIPITATION_REFRESH_SECONDS, PrecipitationSnapshot
 from ..satellite_constants import SATELLITE_POSITION_REFRESH_INTERVAL_SECONDS
+from ..satellites.types import SatelliteOmmRecord
 from ..search.jpl import project_jpl_target_altaz_from_state_vector
 from ..tropical_cyclones.cache import (
     TROPICAL_CYCLONE_CACHE_TTL_SECONDS,
@@ -219,15 +221,10 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
             self.request_client_update()
 
     def _on_satellite_ready(self, payload: dict) -> None:
-        element_epoch = payload.get("element_epoch_utc")
-        if not isinstance(element_epoch, datetime):
-            element_epoch = datetime.now(timezone.utc)
+        source: OverlaySource[dict[str, list[SatelliteOmmRecord]]] = payload[
+            "source_snapshot"
+        ]
         banner = str(payload.get("banner", "")).strip()
-        source = payload.get("source_snapshot")
-        if not isinstance(source, OverlaySource):
-            source = OverlaySource(
-                payload.get("records_by_group", {}), element_epoch, payload.get("refreshed_at_utc")
-            )
         self.satellite_state.set_result(
             source.data,
             element_epoch_utc=source.observed_at_utc,
@@ -385,16 +382,9 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
             self.request_client_update()
 
     def _on_aircraft_ready(self, payload: dict) -> None:
-        source = str(payload.get("source", "")).strip()
-        refreshed_at = payload.get("refreshed_at_utc")
-        if source == "rate-limited-skip":
-            refreshed_at = None
-        elif not isinstance(refreshed_at, datetime):
-            refreshed_at = datetime.now(timezone.utc)
+        # refreshed_at_utc is None when the fetch was skipped by rate limiting.
+        snapshot: OverlaySource[list[AircraftSnapshot]] = payload["source_snapshot"]
         banner = str(payload.get("banner", "")).strip()
-        snapshot = payload.get("source_snapshot")
-        if not isinstance(snapshot, OverlaySource):
-            snapshot = OverlaySource(payload.get("snapshots", []), None, refreshed_at)
         self.aircraft_state.set_result(
             snapshot.data,
             bbox=payload.get("bbox"),

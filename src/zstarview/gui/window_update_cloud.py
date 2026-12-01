@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone
 from typing import cast
 
 from ..cloud_night_lighting import cloud_illumination_key, cloud_moon_input
+from ..clouddisc.types import CloudSourceData
 from ..geosatellite.pipeline import is_within_europe_band
+from ..geosatellite.types import GeoSatelliteDownloadResult
 from ..overlay_time import (
     overlay_availability_for_delta,
     overlay_source_time_utc_from_delta,
@@ -198,20 +200,12 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         self.request_client_update()
 
     def _on_geosatellite_source_ready(self, payload: dict) -> None:
-        refreshed_at = payload.get("refreshed_at_utc")
-        if not isinstance(refreshed_at, datetime):
-            refreshed_at = datetime.now(timezone.utc)
-        observation = payload.get("captured_at_utc")
-        if not isinstance(observation, datetime):
-            observation = payload.get("fetched_at_utc")
-        source = payload.get("source_snapshot")
-        if isinstance(source, OverlaySource):
-            observation = source.observed_at_utc
-            refreshed_at = source.refreshed_at_utc or refreshed_at
+        source: OverlaySource[GeoSatelliteDownloadResult] = payload["source_snapshot"]
+        refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
         delay = self.geosatellite_state.refresh_schedule.next_delay_seconds(
-            observed_at=observation if isinstance(observation, datetime) else None,
+            observed_at=source.observed_at_utc,
             completed_at=refreshed_at,
-            source="geo-satellite:" + str(getattr(payload.get("download"), "kind", "infrared")),
+            source="geo-satellite:" + str(source.data.kind),
         )
         banner = str(payload.get("banner", "")).strip()
         self.geosatellite_state.set_source_ready(
@@ -314,20 +308,13 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             self.request_client_update()
 
     def _on_cloud_source_ready(self, payload: dict) -> None:
-        sat = str(payload.get("satellite", "")).strip()
-        source_key = payload.get("source_key")
-        refreshed_at = payload.get("refreshed_at_utc")
-        if not isinstance(refreshed_at, datetime):
-            refreshed_at = datetime.now(timezone.utc)
-        observation = getattr(payload.get("source"), "time_utc", None)
-        if not isinstance(observation, datetime):
-            observation = getattr(source_key, "timeslot_utc", None)
-        source = payload.get("source_snapshot")
-        if isinstance(source, OverlaySource):
-            observation = source.observed_at_utc
-            refreshed_at = source.refreshed_at_utc or refreshed_at
+        source: OverlaySource[CloudSourceData] = payload["source_snapshot"]
+        cloud_source = source.data
+        sat = str(getattr(cloud_source, "satellite", "")).strip()
+        source_key = getattr(cloud_source, "source_key", None)
+        refreshed_at = source.refreshed_at_utc or datetime.now(timezone.utc)
         delay = self.cloud_state.refresh_schedule.next_delay_seconds(
-            observed_at=observation if isinstance(observation, datetime) else None,
+            observed_at=source.observed_at_utc,
             completed_at=refreshed_at,
             source=sat + ":" + str(getattr(source_key, "provider", "")),
         )
@@ -337,7 +324,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             satellite=sat or None,
             source_key=source_key,
             banner_text=banner or "Clouds: projecting...",
-            altaz_grid=payload.get("altaz_grid"),
+            altaz_grid=getattr(cloud_source, "altaz_grid", None),
         )
         self.state.cloud_next_refresh_utc = refreshed_at + timedelta(
             seconds=delay

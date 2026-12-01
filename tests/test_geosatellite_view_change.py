@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 
 from zstarview.gui.geosatellite_state import GeoSatelliteState
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.window_render_cache import SkyWindowRenderCacheMixin
 from zstarview.gui.window_state import SkyWindowState
 from zstarview.gui.window_update_cloud import SkyWindowCloudUpdatesMixin
@@ -83,7 +84,14 @@ def test_hidden_geo_image_is_not_rendered() -> None:
 def test_geo_source_reserves_refresh_before_projection() -> None:
     owner = _owner((20.0, 90.0))
     payload = _payload(20.0, 90.0)
-    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(
+        owner,
+        {
+            "source_snapshot": OverlaySource(
+                SimpleNamespace(kind="infrared"), T - timedelta(minutes=10), T
+            )
+        },
+    )
     deadline = owner.state.cloud_next_refresh_utc
 
     assert deadline is not None

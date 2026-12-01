@@ -173,7 +173,7 @@ def test_aircraft_controller_labels_rate_limited_skip() -> None:
     )
 
     assert payloads
-    assert payloads[0]["source"] == "rate-limited-skip"
+    assert payloads[0]["source_snapshot"].refreshed_at_utc is None
     assert payloads[0]["banner"] == "Aircraft: deferred"
 
 

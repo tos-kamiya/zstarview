@@ -194,15 +194,11 @@ class SatelliteController(QObject):
         element_epoch_utc: datetime,
         banner: str,
     ) -> None:
-        refreshed_at = datetime.now(timezone.utc)
         self.satellite_ready.emit(
             {
                 "source_snapshot": OverlaySource(
-                    records_by_group, element_epoch_utc, refreshed_at
+                    records_by_group, element_epoch_utc, datetime.now(timezone.utc)
                 ),
-                "records_by_group": records_by_group,
-                "element_epoch_utc": element_epoch_utc,
-                "refreshed_at_utc": refreshed_at,
                 "banner": banner,
             }
         )

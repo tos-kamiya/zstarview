@@ -10,6 +10,7 @@ import pytest
 from zstarview.cloud_refresh import CloudRefreshSchedule
 from zstarview.gui.cloud_state import CloudImageState
 from zstarview.gui.geosatellite_state import GeoSatelliteState
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.window_state import SkyWindowState
 from zstarview.gui.window_update_cloud import SkyWindowCloudUpdatesMixin
 
@@ -91,15 +92,16 @@ def test_native_source_success_advances_then_restores_refresh() -> None:
         _geo_satellite_mode_active=lambda: False,
     )
     observed = T - timedelta(minutes=40)
-    payload = dict(
-        satellite="HIMAWARI",
-        source=SimpleNamespace(time_utc=observed),
-        refreshed_at_utc=T,
-    )
-    SkyWindowCloudUpdatesMixin._on_cloud_source_ready(owner, payload)
+    cloud_source = SimpleNamespace(satellite="HIMAWARI", time_utc=observed)
+
+    def payload(refreshed_at: datetime) -> dict[str, object]:
+        return {"source_snapshot": OverlaySource(cloud_source, observed, refreshed_at)}
+
+    SkyWindowCloudUpdatesMixin._on_cloud_source_ready(owner, payload(T))
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=5)
-    payload["refreshed_at_utc"] = T + timedelta(minutes=5)
-    SkyWindowCloudUpdatesMixin._on_cloud_source_ready(owner, payload)
+    SkyWindowCloudUpdatesMixin._on_cloud_source_ready(
+        owner, payload(T + timedelta(minutes=5))
+    )
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=15)
 
 
@@ -112,16 +114,17 @@ def test_geo_source_success_advances_then_restores_refresh() -> None:
         _compositor=SimpleNamespace(invalidate=lambda: None),
         _safe_request_cloud_repaint=lambda: None,
     )
-    payload = dict(
-        image=np.zeros((1, 1, 4)),
-        az=180,
-        captured_at_utc=T - timedelta(minutes=40),
-        refreshed_at_utc=T,
-    )
-    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
+    download = SimpleNamespace(kind="infrared")
+    observed = T - timedelta(minutes=40)
+
+    def payload(refreshed_at: datetime) -> dict[str, object]:
+        return {"source_snapshot": OverlaySource(download, observed, refreshed_at)}
+
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload(T))
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=5)
-    payload["refreshed_at_utc"] = T + timedelta(minutes=5)
-    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(owner, payload)
+    SkyWindowCloudUpdatesMixin._on_geosatellite_source_ready(
+        owner, payload(T + timedelta(minutes=5))
+    )
     assert owner.state.cloud_next_refresh_utc == T + timedelta(minutes=15)
 
 

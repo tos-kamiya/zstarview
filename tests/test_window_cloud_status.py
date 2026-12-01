@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from zstarview.gui.aircraft_state import AircraftState
+from zstarview.gui.overlay_source import OverlaySource
 from zstarview.gui.water_overlay_state import WaterOverlayState
 from zstarview.gui.window import DEFAULT_CLOUD_ALT_MIN_DEG, SkyWindow
 from zstarview.gui.window_updates import SkyWindowUpdatesMixin
@@ -128,7 +129,6 @@ def test_aircraft_status_line_compacts_stale_cache_banner() -> None:
 
 
 def test_aircraft_rate_limited_skip_does_not_store_other_process_time() -> None:
-    refreshed_at = datetime(2026, 3, 5, 1, 20, tzinfo=timezone.utc)
     calls: list[str] = []
     dummy = SimpleNamespace(
         aircraft_state=AircraftState(),
@@ -143,11 +143,9 @@ def test_aircraft_rate_limited_skip_does_not_store_other_process_time() -> None:
     SkyWindow._on_aircraft_ready(
         dummy,
         {
-            "snapshots": [],
+            "source_snapshot": OverlaySource([], None, None),
             "bbox": None,
-            "refreshed_at_utc": refreshed_at,
             "banner": "Aircraft: deferred",
-            "source": "rate-limited-skip",
         },
     )
 

@@ -522,21 +522,14 @@ class CloudController(QObject):
                     if is_latest:
                         self._latest_source = source
                 if is_latest:
-                    satellite = str(getattr(source, "satellite", "")).strip()
-                    product = str(getattr(source, "product", "")).strip()
-                    refreshed_at = datetime.now(timezone.utc)
                     self.cloud_source_ready.emit(
                         {
                             "source_snapshot": OverlaySource(
-                                source, getattr(source, "time_utc", None), refreshed_at
+                                source,
+                                getattr(source, "time_utc", None),
+                                datetime.now(timezone.utc),
                             ),
-                            "source": source,
-                            "satellite": satellite,
-                            "product": product,
-                            "source_key": getattr(source, "source_key", None),
-                            "refreshed_at_utc": refreshed_at,
                             "banner": banner,
-                            "altaz_grid": getattr(source, "altaz_grid", None),
                         }
                     )
             except DownloadCancelledError:

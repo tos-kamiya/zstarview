@@ -211,11 +211,8 @@ class AircraftController(QObject):
                             snapshots, None,
                             None if source == "rate-limited-skip" else refreshed_at_utc,
                         ),
-                        "snapshots": snapshots,
                         "bbox": bbox,
-                        "refreshed_at_utc": refreshed_at_utc,
                         "banner": banner,
-                        "source": source,
                     }
                 )
         except Exception as exc:
