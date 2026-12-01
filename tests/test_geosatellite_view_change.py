@@ -40,7 +40,7 @@ def _payload(alt: float, az: float) -> dict[str, object]:
         "alt": alt,
         "az": az,
         "captured_at_utc": T - timedelta(minutes=10),
-        "refreshed_at_utc": T,
+        "fetched_at_utc": T - timedelta(minutes=9),
     }
 
 

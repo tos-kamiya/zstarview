@@ -338,10 +338,8 @@ class GeoSatelliteController(QObject):
                         "meta": meta,
                         "alt": request.alt,
                         "az": request.az,
-                        "time_utc": captured_at_utc,
                         "altaz_grid": result.altaz_grid,
                         "coverage_ratio": float(voxel_source.valid_mask.mean()),
-                        "source_key": None,
                         "request_id": request.request_id,
                         "render_generation": request.render_generation,
                         "lighting_key": cloud_light_input_key(
@@ -349,8 +347,6 @@ class GeoSatelliteController(QObject):
                         ),
                         "captured_at_utc": captured_at_utc,
                         "fetched_at_utc": download.fetched_at_utc,
-                        "refreshed_at_utc": datetime.now(timezone.utc),
-                        "banner": "",
                     }
                 )
         except Exception as exc:

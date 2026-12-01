@@ -683,7 +683,6 @@ class CloudController(QObject):
                     "meta": meta,
                     "az": render_request.az,
                     "time_utc": finished_at_utc,
-                    "finished_at_utc": finished_at_utc,
                     "altaz_grid": altaz_grid
                     if isinstance(altaz_grid, CloudAltAzGrid)
                     else None,

@@ -429,7 +429,12 @@ def test_geosatellite_controller_emits_progress_and_result(
     assert ready_payload["image"].shape == (2, 2, 4)
     assert ready_payload["coverage_ratio"] == pytest.approx(0.75)
     assert ready_payload["altaz_grid"].tag == "grid"
-    assert ready_payload["banner"] == ""
+    assert ready_payload["captured_at_utc"] == dt.datetime(
+        2026, 5, 26, 9, 30, tzinfo=dt.timezone.utc
+    )
+    assert ready_payload["fetched_at_utc"] == dt.datetime(
+        2026, 5, 26, 9, 31, tzinfo=dt.timezone.utc
+    )
 
 
 def _reuse_controller(monkeypatch: pytest.MonkeyPatch):

@@ -271,14 +271,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
                 current_generation,
             )
             return
-        captured_at_utc = payload.get("captured_at_utc")
-        if not isinstance(captured_at_utc, datetime):
-            captured_at_utc = payload.get("time_utc")
-        if not isinstance(captured_at_utc, datetime):
-            captured_at_utc = datetime.now(timezone.utc)
-        fetched_at_utc = payload.get("fetched_at_utc")
-        if not isinstance(fetched_at_utc, datetime):
-            fetched_at_utc = captured_at_utc
+        captured_at_utc: datetime = payload["captured_at_utc"]
         if self.geosatellite_state.image_hidden_until_reprojected:
             # A result requested before the latest view change is still for
             # the previous view; keep it hidden until the newer request lands.
@@ -292,11 +285,10 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             time_utc=captured_at_utc,
             altaz_grid=payload.get("altaz_grid"),
             coverage_ratio=payload.get("coverage_ratio"),
-            source_key=payload.get("source_key"),
             request_id=payload.get("request_id"),
             current_source="Geo-sat",
             captured_at_utc=captured_at_utc,
-            fetched_at_utc=fetched_at_utc,
+            fetched_at_utc=payload["fetched_at_utc"],
         )
         _show_cloud_result(self)
 
