@@ -262,17 +262,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
     def _on_geosatellite_ready(self, payload: dict) -> None:
         if payload.get("lighting_key") is not None and self._cloud_lighting_result_is_stale(payload):
             return
-        current_generation = int(self._disc_generation)
-        payload_generation = int(payload.get("render_generation", current_generation))
-        if payload_generation != current_generation and not self._is_shutting_down:
-            logger.debug(
-                "Discard stale Geo-satellite payload generation=%s current=%s",
-                payload_generation,
-                current_generation,
-            )
-            _request_cloud_projection_update(
-                cast(_CloudProjectionUpdateOwner, self), reason="stale-render"
-            )
+        if _discard_stale_cloud_render(self, payload, "Geo-satellite"):
             return
         captured_at_utc: datetime = payload["captured_at_utc"]
         if self.geosatellite_state.image_hidden_until_reprojected:
@@ -370,18 +360,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
     def _on_cloud_ready(self, payload: dict) -> None:
         if payload.get("lighting_key") is not None and self._cloud_lighting_result_is_stale(payload):
             return
-        current_generation = int(self._disc_generation)
-        payload_generation = int(payload.get("render_generation", current_generation))
-        if payload_generation != current_generation:
-            logger.debug(
-                "Discard stale cloud payload generation=%s current=%s",
-                payload_generation,
-                current_generation,
-            )
-            if not self._is_shutting_down:
-                _request_cloud_projection_update(
-                    cast(_CloudProjectionUpdateOwner, self), reason="stale-render"
-                )
+        if _discard_stale_cloud_render(self, payload, "cloud"):
             return
         self.cloud_state.set_result(
             payload["image"],
@@ -451,4 +430,28 @@ def _fetch_native_cloud_source_if_needed(
         return False
     window.state.cloud_projection_next_refresh_utc = None
     window.start_background_cloud_update(reason=reason)
+    return True
+
+
+def _discard_stale_cloud_render(
+    window: SkyWindowCloudUpdatesMixin, payload: dict, label: str
+) -> bool:
+    """Drop a result rendered before the last resize and request a new one.
+
+    Returns True when the payload was discarded.
+    """
+    current_generation = int(window._disc_generation)
+    payload_generation = int(payload.get("render_generation", current_generation))
+    if payload_generation == current_generation:
+        return False
+    logger.debug(
+        "Discard stale %s payload generation=%s current=%s",
+        label,
+        payload_generation,
+        current_generation,
+    )
+    if not window._is_shutting_down:
+        _request_cloud_projection_update(
+            cast(_CloudProjectionUpdateOwner, window), reason="stale-render"
+        )
     return True
