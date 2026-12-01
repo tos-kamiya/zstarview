@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -20,6 +19,7 @@ from ..geosatellite.pipeline import (
     fetch_geo_satellite_source,
     project_geo_satellite_source,
 )
+from ..geosatellite.types import GeoSatelliteDownloadResult
 from .application_services import ApplicationServices, wait_for_gui_futures
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,8 @@ class GeoSatelliteController(QObject):
         self._running = False
         self._stopping = False
         self._pending_request: dict[str, object] | None = None
+        self._projection_paused = False
+        self._deferred_projection: dict[str, object] | None = None
         self._latest_request_id = 0
         self._active_workers: set[Future[None]] = set()
         self._lock = threading.Lock()
@@ -53,6 +55,7 @@ class GeoSatelliteController(QObject):
         with self._lock:
             self._stopping = True
             self._pending_request = None
+            self._deferred_projection = None
         self._wait_for_workers(wait_timeout_s)
         if self._owns_services:
             self._services.shutdown(wait=True)
@@ -60,6 +63,19 @@ class GeoSatelliteController(QObject):
     def has_in_flight_update(self) -> bool:
         with self._lock:
             return bool(self._running or self._pending_request is not None or self._active_workers)
+
+    def set_projection_paused(self, paused: bool) -> None:
+        with self._lock:
+            self._projection_paused = paused
+            if paused or self._stopping or self._deferred_projection is None:
+                return
+            request = self._deferred_projection
+            self._deferred_projection = None
+            if self._running:
+                self._pending_request = request
+                return
+            self._running = True
+        self._spawn_worker(request)
 
     def update(
         self,
@@ -107,6 +123,7 @@ class GeoSatelliteController(QObject):
             if self._stopping:
                 return False
             self._latest_request_id += 1
+            self._deferred_projection = None
             request["request_id"] = int(self._latest_request_id)
             if self._running:
                 self._pending_request = dict(request)
@@ -119,19 +136,11 @@ class GeoSatelliteController(QObject):
                 "historical": historical,
             }
         )
-        self._spawn_worker(target=self._run_update, kwargs=request)
+        self._spawn_worker(request)
         return True
 
-    def _spawn_worker(
-        self,
-        *,
-        target: Callable[..., None],
-        kwargs: dict[str, object],
-    ) -> None:
-        def runner() -> None:
-            target(**kwargs)
-
-        worker = self._services.submit(runner)
+    def _spawn_worker(self, request: dict[str, object]) -> None:
+        worker = self._services.submit(self._run_update, request, **request)
         with self._lock:
             if self._stopping:
                 return
@@ -164,8 +173,20 @@ class GeoSatelliteController(QObject):
                 return
             wait_for_gui_futures(workers, remaining)
 
+    def _should_skip_projection(
+        self, request: dict[str, object], download: GeoSatelliteDownloadResult
+    ) -> bool:
+        with self._lock:
+            if self._stopping or request["request_id"] != self._latest_request_id:
+                return True
+            if self._projection_paused:
+                self._deferred_projection = {**request, "download": download}
+                return True
+        return False
+
     def _run_update(
         self,
+        request: dict[str, object],
         *,
         observer_lat: float,
         observer_lon: float,
@@ -182,34 +203,35 @@ class GeoSatelliteController(QObject):
         target_time_utc: datetime | None = None,
         historical: bool = False,
         moon_altaz_phase: tuple[float, float, float] | None = None,
+        download: GeoSatelliteDownloadResult | None = None,
     ) -> None:
         next_req: dict[str, object] | None = None
-        source_acquired = False
         try:
-            logger.info("Fetching Geo-satellite data (%s)...", reason)
-            download = fetch_geo_satellite_source(
-                target_time_utc=target_time_utc,
-                historical=historical,
-            )
-            source_acquired = True
-            with self._lock:
-                is_latest = not self._stopping and request_id == self._latest_request_id
-            if is_latest:
-                self.geo_source_ready.emit(
-                    {
-                        "download": download,
-                        "captured_at_utc": download.captured_at_utc,
-                        "fetched_at_utc": download.fetched_at_utc,
-                        "refreshed_at_utc": datetime.now(timezone.utc),
-                        "banner": "Geo-sat + Projecting",
-                        "historical": historical,
-                    }
+            if download is None:
+                logger.info("Fetching Geo-satellite data (%s)...", reason)
+                download = fetch_geo_satellite_source(
+                    target_time_utc=target_time_utc,
+                    historical=historical,
                 )
-
-            with self._services.native_work_lock:
                 with self._lock:
-                    if self._stopping or request_id != self._latest_request_id:
-                        return
+                    is_latest = not self._stopping and request_id == self._latest_request_id
+                if is_latest:
+                    self.geo_source_ready.emit(
+                        {
+                            "download": download,
+                            "captured_at_utc": download.captured_at_utc,
+                            "fetched_at_utc": download.fetched_at_utc,
+                            "refreshed_at_utc": datetime.now(timezone.utc),
+                            "banner": "Geo-sat + Projecting",
+                            "historical": historical,
+                        }
+                    )
+
+            if self._should_skip_projection(request, download):
+                return
+            with self._services.native_work_lock:
+                if self._should_skip_projection(request, download):
+                    return
                 result = project_geo_satellite_source(
                     download,
                     observer_lat=observer_lat,
@@ -222,6 +244,8 @@ class GeoSatelliteController(QObject):
             if result.voxel_source is None:
                 raise RuntimeError("Geo-satellite pipeline returned no voxel source")
             voxel_source = result.voxel_source
+            if self._should_skip_projection(request, download):
+                return
             cloud_rgba = render_cloud_voxel_image(
                 voxel_source,
                 lat=float(observer_lat),
@@ -281,25 +305,23 @@ class GeoSatelliteController(QObject):
                         if historical
                         else "Geo-sat + error",
                         "historical": historical,
-                        "source_acquired": source_acquired,
+                        "source_acquired": download is not None,
                     }
                 )
         finally:
             with self._lock:
-                self._running = False
-                if not self._stopping and self._pending_request is not None:
-                    next_req = dict(self._pending_request)
-                    self._pending_request = None
+                if not self._stopping:
+                    next_req = self._pending_request
+                self._pending_request = None
+                self._running = next_req is not None
             if next_req is not None:
-                self.geo_started.emit(
-                    {
-                        "banner": "Geo-sat + Cache"
-                        if bool(next_req.get("historical", False))
-                        else "Geo-sat + Downloading",
-                        "historical": bool(next_req.get("historical", False)),
-                    }
-                )
-                with self._lock:
-                    if not self._stopping:
-                        self._running = True
-                self._spawn_worker(target=self._run_update, kwargs=next_req)
+                if "download" not in next_req:
+                    self.geo_started.emit(
+                        {
+                            "banner": "Geo-sat + Cache"
+                            if bool(next_req.get("historical", False))
+                            else "Geo-sat + Downloading",
+                            "historical": bool(next_req.get("historical", False)),
+                        }
+                    )
+                self._spawn_worker(next_req)

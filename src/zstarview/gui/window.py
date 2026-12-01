@@ -335,6 +335,8 @@ class SkyWindowCoreMixin(
         if paused == self.state.display_updates_paused:
             return
         self.state.display_updates_paused = paused
+        if self._geosatellite_controller is not None:
+            self._geosatellite_controller.set_projection_paused(paused)
         if not paused:
             self._on_scheduler_tick()
             self.request_client_update()

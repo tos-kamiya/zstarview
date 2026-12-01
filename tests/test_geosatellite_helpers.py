@@ -347,7 +347,10 @@ def test_project_gray_image_to_disc_reuses_cached_projection(monkeypatch: pytest
     assert (cache_root / "projection" / "latest.json").exists()
 
 
-def test_geosatellite_controller_emits_progress_and_result(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("pause_during_fetch", [False, True])
+def test_geosatellite_controller_emits_progress_and_result(
+    monkeypatch: pytest.MonkeyPatch, pause_during_fetch: bool
+) -> None:
     from zstarview.gui import geosatellite_controller as geo_ctl
 
     def fake_submit_gui_work(
@@ -371,6 +374,8 @@ def test_geosatellite_controller_emits_progress_and_result(monkeypatch: pytest.M
 
     def fake_fetch(**_kwargs):
         assert not services.native_work_lock.locked()
+        if pause_during_fetch:
+            controller.set_projection_paused(True)
         return SimpleNamespace(
             captured_at_utc=dt.datetime(2026, 5, 26, 9, 30, tzinfo=dt.timezone.utc),
             fetched_at_utc=dt.datetime(2026, 5, 26, 9, 31, tzinfo=dt.timezone.utc),
@@ -409,6 +414,12 @@ def test_geosatellite_controller_emits_progress_and_result(monkeypatch: pytest.M
     )
 
     assert started is True
+    if pause_during_fetch:
+        assert [name for name, _payload in events] == ["started", "source"]
+        assert not controller.has_in_flight_update()
+        controller.set_projection_paused(False)
+        controller.set_projection_paused(False)
+
     assert [name for name, _payload in events] == ["started", "source", "ready"]
     assert events[0][1]["banner"] == "Geo-sat + Downloading"
     assert events[1][1]["banner"] == "Geo-sat + Projecting"
