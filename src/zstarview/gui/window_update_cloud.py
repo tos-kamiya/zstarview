@@ -26,6 +26,18 @@ from .window_update_common import (
 logger = logging.getLogger(__name__)
 
 
+def _cloud_light_inputs(
+    celestial_data: object | None,
+) -> tuple[tuple[float, float], tuple[float, float, float] | None]:
+    """Return the sun alt/az (below horizon if unknown) and the moon input."""
+    planets = getattr(celestial_data, "planets", None) or ()
+    sun_altaz = next(
+        ((float(body.alt), float(body.az)) for body in planets if body.name == "sun"),
+        (-90.0, 0.0),
+    )
+    return sun_altaz, cloud_moon_input(planets)
+
+
 def _source_refresh_not_due(due: datetime | None) -> bool:
     return due is not None and datetime.now(timezone.utc) < due
 
@@ -144,18 +156,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
         if self._geosatellite_controller is None:
             return False
         lat, lon = self.viewer_data.location
-        sun_altaz = next(
-            (
-                (float(body.alt), float(body.az))
-                for body in (
-                    self.state.celestial_data.planets
-                    if self.state.celestial_data is not None
-                    else ()
-                )
-                if body.name == "sun"
-            ),
-            (-90.0, 0.0),
-        )
+        sun_altaz, moon_altaz_phase = _cloud_light_inputs(self.state.celestial_data)
         return self._geosatellite_controller.update(
             observer_lat=lat,
             observer_lon=lon,
@@ -166,9 +167,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             content_fov_deg=float(self.content_fov_deg),
             sun_alt_deg=sun_altaz[0],
             sun_az_deg=sun_altaz[1],
-            moon_altaz_phase=cloud_moon_input(
-                self.state.celestial_data.planets if self.state.celestial_data else ()
-            ),
+            moon_altaz_phase=moon_altaz_phase,
             target_time_utc=overlay_source_time_utc_from_delta(self.delta_t),
             render_generation=int(self._disc_generation),
             reason=reason,
@@ -209,25 +208,17 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             self.start_background_cloud_update(reason=reason)
             return False
         alt, az = self.viewer_data.view_center
+        sun_altaz, moon_altaz_phase = _cloud_light_inputs(self.state.celestial_data)
         return self._cloud_controller.update_render(
             alt=alt,
             az=az,
             radius_px=self.state.cloud_base_size,
             content_fov_deg=float(self.content_fov_deg),
             edge_fov_deg=float(self.viewer_data.edge_fov_deg),
-            sun_altaz=next(
-                (
-                    (float(body.alt), float(body.az))
-                    for body in (self.state.celestial_data.planets if self.state.celestial_data else ())
-                    if body.name == "sun"
-                ),
-                (-90.0, 0.0),
-            ),
+            sun_altaz=sun_altaz,
             reason=reason,
             render_generation=int(self._disc_generation),
-            moon_altaz_phase=cloud_moon_input(
-                self.state.celestial_data.planets if self.state.celestial_data else ()
-            ),
+            moon_altaz_phase=moon_altaz_phase,
         )
 
     def reproject_cloud_overlay(self, reason: str = "manual") -> None:
