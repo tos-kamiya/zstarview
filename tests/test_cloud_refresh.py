@@ -235,3 +235,20 @@ def test_native_fetch_failure_extends_source_reuse_until_retry() -> None:
     SkyWindowCloudUpdatesMixin._on_cloud_failed(owner, {"banner": "x"})
 
     assert owner.cloud_state.source_refresh_due_utc == owner.state.cloud_next_refresh_utc
+
+
+@pytest.mark.parametrize("due_offset_s, expected", [(300, "render"), (-1, "fetch:scheduler")])
+def test_native_scheduled_projection_respects_refresh_due(
+    due_offset_s: int, expected: str
+) -> None:
+    owner, calls = _native_reprojection_owner(
+        datetime.now(timezone.utc) + timedelta(seconds=due_offset_s)
+    )
+    owner._cloud_controller.update_render = lambda **_: calls.append("render") or True
+    owner.viewer_data = SimpleNamespace(view_center=(45.0, 180.0), edge_fov_deg=90.0)
+    owner.content_fov_deg = 115.0
+    owner._disc_generation = 0
+
+    SkyWindowCloudUpdatesMixin._start_cloud_projection_update(owner, reason="scheduler")
+
+    assert calls == [expected]

@@ -200,12 +200,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             return self.reproject_geo_satellite_overlay(reason=reason)
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return False
-        if not self._cloud_controller.has_source_data():
-            return False
-        if not self._cloud_source_reusable():
-            # Fetch first; source-ready reprojects for the then-current view.
-            self.state.cloud_projection_next_refresh_utc = None
-            self.start_background_cloud_update(reason=reason)
+        if _fetch_native_cloud_source_if_needed(self, reason):
             return False
         alt, az = self.viewer_data.view_center
         sun_altaz, moon_altaz_phase = _cloud_light_inputs(self.state.celestial_data)
@@ -231,11 +226,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             return
         if not (self._cloud_controller and self._cloud_layer_enabled()):
             return
-        if not (
-            self._cloud_controller.has_source_data() and self._cloud_source_reusable()
-        ):
-            self.state.cloud_projection_next_refresh_utc = None
-            self.start_background_cloud_update(reason=reason)
+        if _fetch_native_cloud_source_if_needed(self, reason):
             return
         self.state.cloud_projection_next_refresh_utc = datetime.now(timezone.utc)
         if not self.state.display_updates_paused:
@@ -448,3 +439,21 @@ def _show_cloud_result(window: SkyWindowCloudUpdatesMixin) -> None:
         window.state.cloud_repaint_deferred = True
         return
     window._safe_request_cloud_repaint()
+
+
+def _fetch_native_cloud_source_if_needed(
+    window: SkyWindowCloudUpdatesMixin, reason: str
+) -> bool:
+    """Fetch instead of projecting when no reusable native source is held.
+
+    Returns True when a fetch was requested; source-ready then reprojects for
+    the view current at that time.
+    """
+    controller = window._cloud_controller
+    if controller is not None and controller.has_source_data() and (
+        window._cloud_source_reusable()
+    ):
+        return False
+    window.state.cloud_projection_next_refresh_utc = None
+    window.start_background_cloud_update(reason=reason)
+    return True
