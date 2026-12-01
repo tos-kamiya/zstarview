@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, TypeVar, cast
@@ -11,6 +12,8 @@ from PySide6.QtCore import Qt
 
 from zstarview.cli import export_image as export_image_module
 from zstarview.cli.args import parse_args, parse_export_image_args
+from zstarview.gui import precipitation_controller
+from zstarview.gui.application_services import ApplicationServices
 from zstarview.gui.window_actions import SkyWindowActionsMixin
 from zstarview.gui.window_updates import SkyWindowUpdatesMixin
 from zstarview.precipitation import (
@@ -20,6 +23,7 @@ from zstarview.precipitation import (
     PRECIPITATION_MAX_DISTANCE_KM,
     PRECIPITATION_MIN_DISTANCE_KM,
     ObserverPrecipitationMarker,
+    PrecipitationSnapshot,
     ProjectedPrecipitationColumn,
     fetch_open_meteo_precipitation,
     generate_precipitation_request_samples,
@@ -527,3 +531,41 @@ def test_precipitation_failure_removes_existing_columns() -> None:
     assert owner.state.precipitation_next_refresh_utc is not None
     assert invalidations == [True]
     assert updates == [True]
+
+def test_precipitation_source_survives_projection_failure(monkeypatch) -> None:
+    now = datetime.now(timezone.utc)
+    viewer = ViewerData(location=(35.0, 139.0), timezone_name="UTC", city_name="Test")
+    samples = generate_precipitation_request_samples(viewer.lat_deg, viewer.lon_deg)
+    snapshot = PrecipitationSnapshot(samples=samples, values=(), fetched_at_utc=now)
+    monkeypatch.setattr(
+        precipitation_controller, "fetch_open_meteo_precipitation",
+        lambda *_args, **_kwargs: snapshot,
+    )
+
+    def fail_projection(*_args: object) -> None:
+        raise RuntimeError("projection failed")
+
+    monkeypatch.setattr(
+        precipitation_controller, "project_precipitation_columns", fail_projection
+    )
+    services = ApplicationServices()
+    try:
+        controller = precipitation_controller.PrecipitationController(services=services)
+        sources: list[PrecipitationSnapshot] = []
+        failures: list[dict] = []
+        controller.precipitation_source_ready.connect(sources.append)
+        controller.precipitation_projection_failed.connect(failures.append)
+        future: Future[None] = Future()
+
+        controller._run(future, samples, precipitation_cache_key(samples), now)
+
+        assert future.result() is None
+        assert sources == [snapshot]
+        assert not failures
+
+        controller._project(snapshot, viewer)
+
+        assert len(failures) == 1
+        assert controller.projection_is_current(snapshot, viewer, viewer)
+    finally:
+        services.shutdown()

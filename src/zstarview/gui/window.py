@@ -920,9 +920,17 @@ class SkyWindowCoreMixin(
             self._on_water_overlay_failed
         )
         if self.precipitation_opacity > 0.0:
-            self._precipitation_controller = PrecipitationController(parent=self)
+            self._precipitation_controller = PrecipitationController(
+                services=self._services, parent=self
+            )
             self._precipitation_controller.precipitation_started.connect(
                 self._on_precipitation_started
+            )
+            self._precipitation_controller.precipitation_source_ready.connect(
+                self._on_precipitation_source_ready
+            )
+            self._precipitation_controller.precipitation_projection_failed.connect(
+                self._on_precipitation_projection_failed
             )
             self._precipitation_controller.precipitation_ready.connect(
                 self._on_precipitation_ready

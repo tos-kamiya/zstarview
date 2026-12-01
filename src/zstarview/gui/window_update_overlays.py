@@ -11,7 +11,7 @@ from ..overlay_time import (
     overlay_availability_for_delta,
     overlay_source_time_utc_from_delta,
 )
-from ..precipitation import PRECIPITATION_REFRESH_SECONDS
+from ..precipitation import PRECIPITATION_REFRESH_SECONDS, PrecipitationSnapshot
 from ..satellite_constants import SATELLITE_POSITION_REFRESH_INTERVAL_SECONDS
 from ..search.jpl import project_jpl_target_altaz_from_state_vector
 from ..tropical_cyclones.cache import (
@@ -642,16 +642,43 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         self.precipitation_status = "loading"
         self.request_client_update()
 
-    def _on_precipitation_ready(self, payload: dict) -> None:
-        self.state.precipitation_columns = list(payload.get("columns") or [])
-        self.precipitation_forecast_time_utc = payload.get("forecast_time_utc")
-        self.precipitation_interval_seconds = payload.get("interval_seconds")
-        self.precipitation_status = "ready"
+    def _on_precipitation_source_ready(self, snapshot: PrecipitationSnapshot) -> None:
+        if self._is_shutting_down:
+            return
         self.state.precipitation_next_refresh_utc = datetime.now(
             timezone.utc
         ) + timedelta(seconds=PRECIPITATION_REFRESH_SECONDS)
+        controller = self._precipitation_controller
+        if controller is not None and self._precipitation_layer_enabled():
+            controller.project(snapshot=snapshot, viewer_data=self.viewer_data)
+
+    def _precipitation_projection_is_current(self, payload: dict) -> bool:
+        controller = self._precipitation_controller
+        return (
+            not self._is_shutting_down
+            and self._precipitation_layer_enabled()
+            and controller is not None
+            and controller.projection_is_current(
+                payload["snapshot"], payload["viewer_data"], self.viewer_data
+            )
+        )
+
+    def _on_precipitation_ready(self, payload: dict) -> None:
+        if not self._precipitation_projection_is_current(payload):
+            return
+        self.state.precipitation_columns = list(payload["columns"])
+        first_value = payload["snapshot"].values[0]
+        self.precipitation_forecast_time_utc = first_value.forecast_time_utc
+        self.precipitation_interval_seconds = first_value.interval_seconds
+        self.precipitation_status = "ready"
         self._compositor.invalidate()
         self.request_client_update()
+
+    def _on_precipitation_projection_failed(self, payload: dict) -> None:
+        if self._precipitation_projection_is_current(payload):
+            logger.warning("Precipitation projection failed: %s", payload["error"])
+            self.precipitation_status = "unavailable"
+            self.request_client_update()
 
     def _on_precipitation_failed(self) -> None:
         self.state.precipitation_columns = None
