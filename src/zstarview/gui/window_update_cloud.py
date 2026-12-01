@@ -316,12 +316,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             captured_at_utc=captured_at_utc,
             fetched_at_utc=fetched_at_utc,
         )
-        self.state.cloud_projection_next_refresh_utc = None
-        self._compositor.invalidate()
-        if self.state.interaction_mode:
-            self.state.cloud_repaint_deferred = True
-            return
-        self._safe_request_cloud_repaint()
+        _show_cloud_result(self)
 
     def _geo_satellite_payload_matches_view(self, payload: dict) -> bool:
         try:
@@ -424,12 +419,7 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             source_available_count=payload.get("source_available_count"),
             source_completeness_ratio=payload.get("source_completeness_ratio"),
         )
-        self.state.cloud_projection_next_refresh_utc = None
-        self._compositor.invalidate()
-        if self.state.interaction_mode:
-            self.state.cloud_repaint_deferred = True
-            return
-        self._safe_request_cloud_repaint()
+        _show_cloud_result(self)
 
     def _cloud_lighting_result_is_stale(self, payload: dict) -> bool:
         lighting_key = payload.get("lighting_key")
@@ -457,3 +447,13 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             self.state.cloud_repaint_deferred = True
         if banner:
             self._safe_request_cloud_repaint()
+
+
+def _show_cloud_result(window: SkyWindowCloudUpdatesMixin) -> None:
+    """Show a newly stored cloud image, or defer the repaint while interacting."""
+    window.state.cloud_projection_next_refresh_utc = None
+    window._compositor.invalidate()
+    if window.state.interaction_mode:
+        window.state.cloud_repaint_deferred = True
+        return
+    window._safe_request_cloud_repaint()
