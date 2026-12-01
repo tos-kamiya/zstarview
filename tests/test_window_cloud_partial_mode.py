@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from zstarview.gui.cloud_state import CloudImageState
 from zstarview.gui.geosatellite_state import GeoSatelliteState
@@ -91,7 +92,10 @@ def test_on_cloud_ready_discards_stale_generation_and_restarts_render() -> None:
     assert calls == ["stale-render"]
 
 
-def test_on_cloud_source_ready_schedules_projection_without_immediate_repaint() -> None:
+@pytest.mark.parametrize("paused", [False, True])
+def test_on_cloud_source_ready_schedules_projection_without_immediate_repaint(
+    paused: bool,
+) -> None:
     dummy = SimpleNamespace()
     dummy.cloud_state = CloudImageState()
     dummy.state = SkyWindowState(render_view_center=(45.0, 180.0))
@@ -113,6 +117,7 @@ def test_on_cloud_source_ready_schedules_projection_without_immediate_repaint() 
     dummy.state.cloud_next_refresh_utc = None
     dummy.state.cloud_projection_next_refresh_utc = None
     dummy.state.interaction_mode = False
+    dummy.state.display_updates_paused = paused
     dummy.state.cloud_repaint_deferred = False
 
     refreshed_at = datetime(2026, 3, 5, 1, 30, tzinfo=timezone.utc)
@@ -129,8 +134,10 @@ def test_on_cloud_source_ready_schedules_projection_without_immediate_repaint() 
     assert dummy.cloud_state.source_refreshed_at_utc == refreshed_at
     assert dummy.cloud_state.current_satellite == "HIMAWARI"
     assert dummy.cloud_state.altaz_grid is cloud_source.altaz_grid
-    assert projection_calls == ["source-ready"]
+    # A hidden window resumes from the projection deadline, not a stale repaint.
+    assert projection_calls == ([] if paused else ["source-ready"])
     assert dummy.state.cloud_projection_next_refresh_utc is not None
+    assert dummy.state.cloud_repaint_deferred is False
 
 
 def test_on_geosatellite_source_ready_schedules_projection_without_immediate_repaint() -> None:

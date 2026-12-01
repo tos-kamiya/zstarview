@@ -330,9 +330,10 @@ class SkyWindowCloudUpdatesMixin(SkyWindowSharedState):
             seconds=delay
         )
         self.state.cloud_projection_next_refresh_utc = datetime.now(timezone.utc)
-        if self.state.interaction_mode or self.state.display_updates_paused:
+        if self.state.interaction_mode:
             self.state.cloud_repaint_deferred = True
-        else:
+        elif not self.state.display_updates_paused:
+            # While paused, the projection deadline above resumes the work.
             _request_cloud_projection_update(
                 cast(_CloudProjectionUpdateOwner, self), reason="source-ready"
             )
