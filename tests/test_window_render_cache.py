@@ -158,7 +158,6 @@ def test_star_surface_cache_key_tracks_celestial_snapshot(monkeypatch) -> None:
 def test_render_fast_frame_image_downsamples_base_scene(monkeypatch) -> None:
     base_frame_sizes: list[tuple[int, int]] = []
     call_order: list[str] = []
-    fast_overlay_modes: list[bool] = []
 
     def _capture_base_scene(*_args, **kwargs) -> None:
         call_order.append("base")
@@ -170,9 +169,8 @@ def test_render_fast_frame_image_downsamples_base_scene(monkeypatch) -> None:
             )
         )
 
-    def _capture_fast_overlays(*_args, **kwargs) -> None:
+    def _capture_fast_overlays(*_args, **_kwargs) -> None:
         call_order.append("fast-overlays")
-        fast_overlay_modes.append(bool(kwargs.get("fast_mode", False)))
 
     monkeypatch.setattr(
         window_render_module,
@@ -237,8 +235,7 @@ def test_render_fast_frame_image_downsamples_base_scene(monkeypatch) -> None:
     )
 
     assert base_frame_sizes == [(600, 338)]
-    assert call_order == ["base", "fast-overlays", "labels"]
-    assert fast_overlay_modes == [True]
+    assert call_order == ["base", "labels"]
     assert image.size() == QSize(1600, 900)
 
 
@@ -248,11 +245,6 @@ def test_render_fast_frame_image_disables_labels(monkeypatch) -> None:
     monkeypatch.setattr(
         window_render_module,
         "render_base_scene_into_painter",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        window_render_module,
-        "render_dynamic_overlay_layers_into_painter",
         lambda *_args, **kwargs: captured.update(
             {"draw_labels": kwargs.get("draw_labels")}
         ),

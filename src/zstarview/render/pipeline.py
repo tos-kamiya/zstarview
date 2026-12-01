@@ -290,11 +290,13 @@ def render_dynamic_overlay_layers_into_painter(
     fast_mode: bool = False,
 ) -> None:
     """Draw dynamic satellite, aircraft, meteor, and cyclone overlays."""
+    if fast_mode:
+        return
     meteor_opacity = float(style.meteor_opacity)
     if (
         style.satellite_opacity <= 0.0
         and style.aircraft_opacity <= 0.0
-        and (fast_mode or meteor_opacity <= 0.0)
+        and meteor_opacity <= 0.0
         and float(style.tropical_cyclone_opacity) <= 0.0
     ):
         return
@@ -318,7 +320,7 @@ def render_dynamic_overlay_layers_into_painter(
         label_candidates=local_label_candidates,
         time_obj=frame.time_obj,
     )
-    if meteor_opacity > 0.0 and not fast_mode:
+    if meteor_opacity > 0.0:
         from . import meteors as render_meteors
 
         render_meteors.draw_meteor_trails(

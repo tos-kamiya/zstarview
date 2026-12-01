@@ -374,15 +374,6 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 self, render_inputs.scene.celestial_data
             ),
         )
-        overlay_time_bucket = None
-        try:
-            current_time_obj = frame.time_obj
-            if current_time_obj is None:
-                current_time_obj = self._current_time_obj()
-            overlay_time_bucket = int(float(current_time_obj.unix) // 2.0)
-        except Exception:
-            overlay_time_bucket = None
-        cache_stamp = self._render_cache_stamp
         fast_base_frame_image = SkyWindowRenderMixin._render_cached_image(
             self,
             image_size=fast_frame_size,
@@ -405,14 +396,6 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
 
         def render_fast_present_frame(frame_painter: QPainter) -> None:
             frame_painter.drawImage(frame.viewport_rect, fast_base_frame_image)
-            render_dynamic_overlay_layers_into_painter(
-                frame_painter,
-                frame=frame,
-                scene=render_inputs.scene,
-                style=render_inputs.style,
-                draw_labels=False,
-                fast_mode=True,
-            )
             if (
                 not bool(getattr(render_inputs.hud, "landscape_mode", False))
                 or float(render_inputs.hud.landscape_annotation_opacity) > 0.0
@@ -440,23 +423,6 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 fast_base_frame_key,
                 int(fast_frame_size.width()),
                 int(fast_frame_size.height()),
-                round(float(self.satellite_opacity), 3),
-                round(float(self.aircraft_opacity), 3),
-                round(float(self.meteor_opacity), 3),
-                int(getattr(self, "meteor_trails_max_candidates", 150)),
-                overlay_time_bucket,
-                cache_stamp(self.satellite_state.records_by_group),
-                cache_stamp(self.aircraft_state.snapshots),
-                cache_stamp(
-                    self.meteor_state.result.trails
-                    if self.meteor_state is not None
-                    and self.meteor_state.result is not None
-                    else None
-                ),
-                cache_stamp(
-                    SkyWindowRenderMixin._tropical_cyclone_snapshot_cache_value(self)
-                ),
-                self.tropical_cyclone_state.banner_text,
             ),
             render_fn=render_fast_present_frame,
             cache_key_attr="_fast_frame_cache_key",
@@ -1014,6 +980,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             scene=render_inputs.scene,
             style=render_inputs.style,
             highlighted_tropical_cyclone=None,
+            fast_mode=render_inputs.hud.viewport_interaction_mode,
             label_candidates=label_candidates,
             draw_labels=(
                 not bool(getattr(render_inputs.hud, "landscape_mode", False))
@@ -1065,6 +1032,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             scene=render_inputs.scene,
             style=render_inputs.style,
             highlighted_tropical_cyclone=None,
+            fast_mode=render_inputs.hud.viewport_interaction_mode,
             draw_labels=(
                 not bool(getattr(render_inputs.hud, "landscape_mode", False))
                 or float(render_inputs.hud.landscape_annotation_opacity) > 0.0
@@ -1159,21 +1127,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 frame=frame,
                 render_inputs=render_inputs,
             )
-            mouse_pos = self.state.mouse_pos
-            if self._startup_input_blocked():
-                mouse_pos = None
-            highlighted_satellite = (
-                render_satellites.find_highlighted_satellite(
-                    self.satellite_state.records_by_group,
-                    mouse_pos,
-                    geometry,
-                    viewer_data=frame.viewer,
-                    time_obj=frame.time_obj,
-                )
-                if mouse_pos is not None
-                else None
-            )
-            hover_targets = HoverTargets(satellite=highlighted_satellite)
+            hover_targets = HoverTargets()
         else:
             mouse_pos = self.state.mouse_pos
             if self._startup_input_blocked():

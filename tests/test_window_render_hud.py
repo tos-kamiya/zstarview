@@ -317,22 +317,29 @@ def test_render_hud_overlay_skips_simplified_labels_when_disabled(monkeypatch) -
     assert labels_drawn == []
 
 
-def test_render_dynamic_overlay_layers_skip_meteors_in_fast_mode(monkeypatch) -> None:
+def test_render_dynamic_overlay_layers_skip_all_in_fast_mode(monkeypatch) -> None:
     draw_meteors = Mock()
+    draw_satellites = Mock()
+    draw_aircraft = Mock()
+    draw_cyclones = Mock()
     monkeypatch.setattr(render_meteors_module, "draw_meteor_trails", draw_meteors)
     monkeypatch.setattr(
-        pipeline_module, "_draw_satellite_layer", lambda *_args, **_kwargs: None
+        pipeline_module, "_draw_satellite_layer", draw_satellites
     )
     monkeypatch.setattr(
-        pipeline_module, "_draw_aircraft_layer", lambda *_args, **_kwargs: None
+        pipeline_module, "_draw_aircraft_layer", draw_aircraft
     )
 
-    scene = _make_scene()
+    monkeypatch.setattr(
+        pipeline_module.render_tropical_cyclones, "draw_tropical_cyclone_overlay", draw_cyclones
+    )
+
+    scene = replace(_make_scene(), tropical_cyclone_snapshots=(Mock(),))
     style = _make_style(
-        satellite_opacity=0.0,
-        aircraft_opacity=0.0,
+        satellite_opacity=0.4,
+        aircraft_opacity=0.4,
         meteor_opacity=0.4,
-        tropical_cyclone_opacity=0.0,
+        tropical_cyclone_opacity=0.4,
         text_font=QFont(),
     )
     img = QImage(400, 400, QImage.Format.Format_ARGB32_Premultiplied)
@@ -354,6 +361,9 @@ def test_render_dynamic_overlay_layers_skip_meteors_in_fast_mode(monkeypatch) ->
         painter.end()
 
     draw_meteors.assert_not_called()
+    draw_satellites.assert_not_called()
+    draw_aircraft.assert_not_called()
+    draw_cyclones.assert_not_called()
 
 
 def test_render_dynamic_overlay_layers_hides_non_hover_satellite_labels(
