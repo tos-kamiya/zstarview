@@ -36,6 +36,7 @@ from .guides import _clip_polyline_to_radius, split_by_gaps
 
 URBAN_OUTLINE_FOREGROUND_MIN_WIDTH = 1.32
 NEARBY_WALL_OPACITY_SCALE = 0.75
+NEARBY_WALL_FILL_FACTOR_FLOOR = 0.5
 URBAN_OUTLINE_FOREGROUND_MAX_WIDTH = 2.28
 URBAN_OUTLINE_FOREGROUND_CORE_WIDTH = 0.96
 URBAN_OUTLINE_UNDERLAY_MIN_DISTANCE_KM = 0.01
@@ -1141,7 +1142,11 @@ def draw_urban_outlines(
     if layer_opacity <= 0.0:
         return
     foreground_alpha = _urban_outline_foreground_alpha(layer_opacity)
-    wall_opacity = foreground_alpha * NEARBY_WALL_OPACITY_SCALE * fill_factor
+    wall_opacity = (
+        foreground_alpha
+        * NEARBY_WALL_OPACITY_SCALE
+        * max(NEARBY_WALL_FILL_FACTOR_FLOOR, fill_factor)
+    )
 
     view_center, edge_fov_deg, content_fov_deg = _viewer_projection_params(viewer)
     painter.save()
