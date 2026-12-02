@@ -9,6 +9,7 @@ import zstarview.render.earth_guide as earth_guide
 from zstarview.paths import EARTH_GUIDE_LINE_COLOR, EARTH_GUIDE_OCEAN_COLOR
 from zstarview.render.earth_guide import (
     EARTH_GUIDE_DAY_MIN_LEVEL,
+    EARTH_GUIDE_FILL_NEAR_CUTOFF_KM,
     EARTH_GUIDE_NEAR_CUTOFF_KM,
     EARTH_GUIDE_NEAR_FADE_KM,
     EARTH_GUIDE_NIGHT_OUTLINE_FULL_DEG,
@@ -571,7 +572,9 @@ def test_fill_near_cutoff_is_a_sharp_step() -> None:
     def fill_fade_at(km: float) -> float:
         angle = math.radians(km / km_per_deg)
         point = np.array([[math.cos(angle), math.sin(angle), 0.0]])
-        return float(earth_guide_near_fade(point, up, fade_km=0.0)[0])
+        return float(earth_guide_near_fade(
+            point, up, fade_km=0.0, cutoff_km=EARTH_GUIDE_FILL_NEAR_CUTOFF_KM
+        )[0])
 
-    assert fill_fade_at(EARTH_GUIDE_NEAR_CUTOFF_KM - 1.0) == 0.0
-    assert fill_fade_at(EARTH_GUIDE_NEAR_CUTOFF_KM + 1.0) == 1.0
+    assert fill_fade_at(349.0) == 0.0
+    assert fill_fade_at(351.0) == 1.0
