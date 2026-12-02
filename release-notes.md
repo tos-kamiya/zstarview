@@ -1,5 +1,23 @@
 # zstarview Release Notes
 
+## 2.5.0
+
+- Search results in the viewer display a marker and label for three
+  minutes. Clear Search Result removes the current result, and each
+  search dialog can keep the current viewing direction.
+- Add a Search tab to the GUI startup dialog and `--search-place` to
+  search for a place to view without changing the observing location.
+  `--search-object` is an alias for `--search`. Viewer startup selects
+  the first match; image export reports multiple matches and supports
+  `--list` for both search types. Remove `--search-keep-marker`.
+- Search respects explicitly specified view-center axes in the viewer
+  and image export, adjusting the other axis toward the target.
+- Adjust nearby building wall fill with solar altitude, keeping walls
+  more visible in daylight and after dark.
+- Extend Earth guide land and ocean fill to within 350 km of the
+  observer, while retaining the more distant fade for outlines.
+- Leave a small screen-space gap between asterism lines and stars.
+
 ## 2.4.1
 
 - Save power while the viewer is not visible: when the window is
