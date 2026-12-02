@@ -983,8 +983,6 @@ def test_jpl_small_body_status_line_includes_altaz() -> None:
             az_deg=91.2564,
             jpl_group="mb",
         ),
-        persistent_search_next_refresh_utc=None,
-        persistent_search_last_error="",
     )
     dummy._target_altaz_suffix = lambda target: (
         SkyWindowUpdatesMixin._target_altaz_suffix(
@@ -1000,32 +998,18 @@ def test_jpl_small_body_status_line_includes_altaz() -> None:
     got = SkyWindowUpdatesMixin._jpl_small_body_status_line(dummy)
 
     assert altaz_suffix == " [alt=23.3 az=91.3]"
-    assert got == "JPL [Voyager 1]: held [alt=23.3 az=91.3]"
+    assert got == "JPL [Voyager 1] [alt=23.3 az=91.3]"
 
 
-def test_jpl_small_body_status_line_omits_literal_none_error() -> None:
+def test_jpl_small_body_status_line_is_empty_for_other_targets() -> None:
     dummy = SimpleNamespace()
     dummy.state = SimpleNamespace(
         persistent_search_target=SimpleNamespace(
-            label="Voyager 1",
-            kind="jpl_small_body",
-            alt_deg=48.6,
-            az_deg=245.6,
-            jpl_group="sb",
+            label="Sirius", kind="star", alt_deg=10.0, az_deg=20.0
         ),
-        persistent_search_next_refresh_utc=None,
-        persistent_search_last_error=None,
-    )
-    dummy._target_altaz_suffix = lambda target: (
-        SkyWindowUpdatesMixin._target_altaz_suffix(
-            dummy,
-            target,
-        )
     )
 
-    got = SkyWindowUpdatesMixin._jpl_small_body_status_line(dummy)
-
-    assert got == "JPL [Voyager 1]: retry pending [alt=48.6 az=245.6]"
+    assert SkyWindowUpdatesMixin._jpl_small_body_status_line(dummy) == ""
 
 
 def test_toggle_terrain_horizon_respects_cli_lockout() -> None:
@@ -2234,10 +2218,7 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
         render_view_center=(20.0, 30.0),
         viewport_interaction_mode=False,
         persistent_search_target=None,
-        persistent_search_reference_time_utc=None,
-        persistent_search_next_refresh_utc=None,
-        persistent_search_last_refresh_utc=None,
-        persistent_search_last_error=None,
+        persistent_search_until_ms=0.0,
     )
     sync_calls: list[str] = []
     dummy.request_client_update = lambda: sync_calls.append("request-client")
@@ -2261,8 +2242,6 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
     )
     dummy.request_sky_data_update = lambda: sync_calls.append("request")
     dummy.update = lambda: sync_calls.append("update")
-    dummy._clear_persistent_search = lambda: sync_calls.append("clear")
-    dummy._log_persistent_search_target_update = lambda *args, **kwargs: None
     dummy._search_view_center_base = (20.0, 30.0)
     dummy._search_view_center_alt_specified = False
     dummy._search_view_center_az_specified = False
@@ -2316,10 +2295,7 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
         jump_highlight_altaz=None,
         jump_highlight_until_ms=0.0,
         persistent_search_target=None,
-        persistent_search_reference_time_utc=None,
-        persistent_search_next_refresh_utc=None,
-        persistent_search_last_refresh_utc=None,
-        persistent_search_last_error=None,
+        persistent_search_until_ms=0.0,
         render_view_center=(20.0, 30.0),
         viewport_interaction_mode=False,
     )
@@ -2344,10 +2320,6 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
         SkyWindow._finalize_view_direction_change(dummy)
     )
     dummy.request_sky_data_update = lambda: sync_calls.append("request")
-    dummy._clear_persistent_search = lambda: sync_calls.append("clear")
-    dummy._log_persistent_search_target_update = lambda **_kwargs: sync_calls.append(
-        "log"
-    )
     dummy._search_view_center_base = (20.0, 30.0)
     dummy._search_view_center_alt_specified = False
     dummy._search_view_center_az_specified = False
@@ -2371,13 +2343,11 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
     assert dummy.state.persistent_search_target is not None
     assert dummy.state.persistent_search_target.label == "Sirius"
     assert dummy.state.persistent_search_target.persistent_keep_marker is True
-    assert dummy.state.persistent_search_next_refresh_utc is None
     assert sync_calls == [
         "begin-viewport",
         "sync",
         "update-stars",
         "request-client",
-        "log",
         "request",
     ]
 

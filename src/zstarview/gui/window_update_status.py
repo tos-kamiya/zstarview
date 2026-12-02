@@ -430,22 +430,7 @@ class SkyWindowStatusUpdatesMixin(SkyWindowSharedState):
         label = str(target.label).strip()
         if not label:
             return ""
-        altaz_suffix = self._target_altaz_suffix(target)
-        next_refresh_utc = self.state.persistent_search_next_refresh_utc
-        last_error = str(self.state.persistent_search_last_error).strip()
-        if last_error.casefold() == "none":
-            last_error = ""
-        if target.jpl_group != "sb" and not last_error:
-            return f"JPL [{label}]: held{altaz_suffix}"
-        if isinstance(next_refresh_utc, datetime):
-            refresh_part = next_refresh_utc.strftime("%H:%MZ")
-        else:
-            refresh_part = "pending"
-        if last_error:
-            return f"JPL [{label}]: retry {refresh_part} ({last_error}){altaz_suffix}"
-        if target.jpl_group == "sb":
-            return f"JPL [{label}]: retry {refresh_part}{altaz_suffix}"
-        return f"JPL [{label}]: refresh {refresh_part}{altaz_suffix}"
+        return f"JPL [{label}]{self._target_altaz_suffix(target)}"
 
     def _target_altaz_suffix(self, target: SearchJumpTarget) -> str:
         alt = target.alt_deg

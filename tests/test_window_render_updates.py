@@ -10,7 +10,6 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage, QResizeEvent
 
 import zstarview.gui.window as window_module
-import zstarview.gui.window_updates as window_updates_module
 import zstarview.render.geometry as render_geometry
 from tests._window_render_support import (
     _DummyCompositor,
@@ -738,15 +737,10 @@ def test_jump_to_jpl_small_body_target_can_set_persistent_overlay(caplog) -> Non
     assert dummy.state.persistent_search_target is not None
     assert dummy.state.persistent_search_target.label == "Ceres"
     assert dummy.state.persistent_search_target.persistent_keep_marker is True
-    assert dummy.state.persistent_search_next_refresh_utc == datetime(
-        2026, 4, 18, 13, 0, tzinfo=timezone.utc
-    )
     assert (
-        "JPL persistent target set: label=Ceres kind=jpl_small_body group=<none>"
+        "Search target set: label=Ceres kind=jpl_small_body alt=12.5 az=220.0"
         in caplog.text
     )
-    assert "target_time_utc=2026-04-18T12:00:00+00:00" in caplog.text
-    assert "alt=12.5 az=220.0 command=DES=20000001;" in caplog.text
 
 
 def test_jump_to_jpl_small_body_target_uses_state_vector_when_present(
@@ -981,190 +975,6 @@ def test_jump_to_jpl_small_body_target_without_keep_flags_clears_overlay() -> No
         )
 
     assert dummy.state.persistent_search_target.label == "Ceres"
-
-
-def test_jpl_small_body_failure_reschedules_one_hour_later() -> None:
-    dummy = _WindowStub()
-    dummy.viewer_data = ViewerData(
-        location=(35.0, 139.0),
-        timezone_name="Asia/Tokyo",
-        city_name="Tokyo",
-        view_center=(20.0, 30.0),
-        observer_height_m=1.7,
-    )
-    current_target = SearchJumpTarget(
-        label="Ceres",
-        kind="jpl_small_body",
-        sort_key=(0.0, "ceres"),
-        subtitle="Asteroid / 1 Ceres",
-        object_key="20000001",
-        command="DES=20000001;",
-        alt_deg=12.5,
-        az_deg=220.0,
-        target_time_utc=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
-        persistent_keep_marker=True,
-    )
-    dummy.state = SkyWindowState(
-        render_view_center=(20.0, 30.0),
-        persistent_search_target=current_target,
-        persistent_search_next_refresh_utc=datetime(
-            2026, 4, 18, 13, 0, tzinfo=timezone.utc
-        ),
-        persistent_search_reference_time_utc=datetime(
-            2026, 4, 18, 12, 0, tzinfo=timezone.utc
-        ),
-    )
-    dummy.satellite_state = SimpleNamespace(records_by_group={}, set_banner=Mock())
-    dummy.request_client_update = Mock()
-    dummy._schedule_persistent_search_refresh = Mock()
-
-    SkyWindow._on_jpl_failed(
-        dummy,
-        {
-            "target": current_target,
-            "target_time_utc": datetime(2026, 4, 18, 13, 0, tzinfo=timezone.utc),
-            "refreshed_at_utc": datetime(2026, 4, 18, 13, 2, tzinfo=timezone.utc),
-            "banner": "JPL: timed out",
-            "error": "timed out",
-            "reason": "timer",
-        },
-    )
-
-    assert dummy.state.persistent_search_last_error == "timed out"
-    assert dummy.state.persistent_search_last_refresh_utc == datetime(
-        2026, 4, 18, 13, 2, tzinfo=timezone.utc
-    )
-    assert dummy.state.persistent_search_next_refresh_utc == datetime(
-        2026, 4, 18, 14, 2, tzinfo=timezone.utc
-    )
-    dummy._schedule_persistent_search_refresh.assert_called_once()
-    dummy.request_client_update.assert_called_once()
-
-
-def test_on_jpl_ready_logs_refreshed_persistent_target(caplog) -> None:
-    dummy = _WindowStub()
-    dummy.viewer_data = ViewerData(
-        location=(35.0, 139.0),
-        timezone_name="Asia/Tokyo",
-        city_name="Tokyo",
-        view_center=(20.0, 30.0),
-        observer_height_m=1.7,
-    )
-    dummy._current_time_obj = lambda: astropy.time.Time("2026-04-18T13:00:00Z")
-    current_target = SearchJumpTarget(
-        label="Voyager 1",
-        kind="jpl_small_body",
-        sort_key=(0.0, "voyager 1"),
-        subtitle="spacecraft",
-        object_key="-31",
-        command="DES=-31;",
-        alt_deg=48.6,
-        az_deg=245.6,
-        horizons_epoch_utc=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
-        horizons_position_km=(1.0, 2.0, 3.0),
-        horizons_velocity_km_s=(0.1, 0.2, 0.3),
-        target_time_utc=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
-        jpl_group="sb",
-        persistent_keep_marker=True,
-    )
-    dummy.state = SkyWindowState(
-        render_view_center=(20.0, 30.0),
-        persistent_search_target=current_target,
-        persistent_search_next_refresh_utc=datetime(
-            2026, 4, 18, 13, 0, tzinfo=timezone.utc
-        ),
-        persistent_search_reference_time_utc=datetime(
-            2026, 4, 18, 12, 0, tzinfo=timezone.utc
-        ),
-    )
-    dummy.request_client_update = Mock()
-    dummy._schedule_persistent_search_refresh = Mock()
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(
-            window_module,
-            "project_jpl_target_altaz_from_state_vector",
-            lambda _target, **_kwargs: (49.1, 244.7),
-        )
-
-        with caplog.at_level("INFO"):
-            SkyWindow._on_jpl_ready(
-                dummy,
-                {
-                    "target": current_target,
-                    "target_time_utc": datetime(
-                        2026, 4, 18, 13, 0, tzinfo=timezone.utc
-                    ),
-                    "refreshed_at_utc": datetime(
-                        2026, 4, 18, 13, 2, tzinfo=timezone.utc
-                    ),
-                    "horizons_epoch_utc": datetime(
-                        2026, 4, 18, 13, 0, tzinfo=timezone.utc
-                    ),
-                    "horizons_position_km": (4.0, 5.0, 6.0),
-                    "horizons_velocity_km_s": (0.4, 0.5, 0.6),
-                    "rows": [["2026-Apr-18 13:00:00", "*", "m", "244.7", "49.1"]],
-                    "reason": "timer",
-                },
-            )
-
-    assert dummy.state.persistent_search_target is not None
-    assert dummy.state.persistent_search_target.alt_deg == 49.1
-    assert dummy.state.persistent_search_target.az_deg == 244.7
-    assert dummy.state.persistent_search_target.horizons_position_km == (4.0, 5.0, 6.0)
-    assert dummy.state.persistent_search_target.horizons_velocity_km_s == (
-        0.4,
-        0.5,
-        0.6,
-    )
-    assert (
-        "JPL persistent target refreshed: label=Voyager 1 kind=jpl_small_body group=sb"
-        in caplog.text
-    )
-    assert "target_time_utc=2026-04-18T13:00:00+00:00" in caplog.text
-    assert "alt=49.1 az=244.7 command=DES=-31;" in caplog.text
-
-
-def test_refresh_projected_persistent_search_target_reprojects_state_vector(
-    monkeypatch,
-) -> None:
-    dummy = _WindowStub()
-    dummy.viewer_data = ViewerData(
-        location=(35.0, 139.0),
-        timezone_name="Asia/Tokyo",
-        city_name="Tokyo",
-        view_center=(20.0, 30.0),
-        observer_height_m=1.7,
-    )
-    dummy._current_time_obj = lambda: astropy.time.Time("2026-04-18T13:00:00Z")
-    dummy.state = SkyWindowState(
-        render_view_center=(20.0, 30.0),
-        persistent_search_target=SearchJumpTarget(
-            label="Voyager 1",
-            kind="jpl_small_body",
-            sort_key=(0.0, "voyager 1"),
-            command="DES=-31;",
-            alt_deg=48.6,
-            az_deg=245.6,
-            horizons_epoch_utc=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
-            horizons_position_km=(1.0, 2.0, 3.0),
-            horizons_velocity_km_s=(0.1, 0.2, 0.3),
-            persistent_keep_marker=True,
-        ),
-    )
-    dummy.request_client_update = Mock()
-    monkeypatch.setattr(
-        "zstarview.gui.window_update_overlays.project_jpl_target_altaz_from_state_vector",
-        lambda _target, **_kwargs: (12.5, 220.0),
-    )
-
-    window_updates_module.SkyWindowUpdatesMixin.refresh_projected_persistent_search_target(
-        dummy
-    )
-
-    assert dummy.state.persistent_search_target is not None
-    assert dummy.state.persistent_search_target.alt_deg == 12.5
-    assert dummy.state.persistent_search_target.az_deg == 220.0
-    assert dummy.request_client_update.called
 
 
 def test_handle_client_resize_discards_cached_sky_disc_and_requests_refresh() -> None:

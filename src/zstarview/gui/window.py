@@ -138,7 +138,6 @@ from .famous_star_shortcuts import (
 )
 from .geosatellite_controller import GeoSatelliteController
 from .geosatellite_state import GeoSatelliteState
-from .jpl_small_body_controller import JplSmallBodyController
 from .place_search_dialog import PlaceSearchDialog
 from .precipitation_controller import PrecipitationController
 from .road_night_lights_controller import RoadNightLightsController
@@ -697,7 +696,6 @@ class SkyWindowCoreMixin(
         self._cloud_refresh_due = False
         self._satellite_refresh_due = False
         self._aircraft_refresh_due = False
-        self._persistent_search_refresh_due = False
         self._viewport_rotation_keys_down: set[int] = set()
         self._viewport_rotation_paint_pending = False
         self._viewport_rotation_step_time = 0.0
@@ -834,7 +832,6 @@ class SkyWindowCoreMixin(
         self._aircraft_controller: AircraftController | None = None
         self._meteor_controller: MeteorController | None = None
         self._tropical_cyclone_controller: TropicalCycloneController | None = None
-        self._jpl_small_body_controller: JplSmallBodyController | None = None
         self._terrain_horizon_controller: TerrainHorizonController | None = None
         self._water_overlay_controller: WaterOverlayController | None = None
         self._precipitation_controller: PrecipitationController | None = None
@@ -908,12 +905,6 @@ class SkyWindowCoreMixin(
             self._tropical_cyclone_controller.cyclone_failed.connect(
                 self._on_tropical_cyclone_failed
             )
-        self._jpl_small_body_controller = JplSmallBodyController(
-            services=self._services, parent=self
-        )
-        self._jpl_small_body_controller.jpl_started.connect(self._on_jpl_started)
-        self._jpl_small_body_controller.jpl_ready.connect(self._on_jpl_ready)
-        self._jpl_small_body_controller.jpl_failed.connect(self._on_jpl_failed)
         if self._action_toggle_clouds is not None:
             self._action_toggle_clouds.setEnabled(
                 self._cloud_toggle_supported
@@ -1248,7 +1239,6 @@ class SkyWindowCoreMixin(
         self._cloud_refresh_due = False
         self._satellite_refresh_due = False
         self._aircraft_refresh_due = False
-        self._persistent_search_refresh_due = False
         self.start_background_sky_data_update(is_initial_load=True)
 
     def _resize_client_area(
@@ -1813,186 +1803,13 @@ class SkyWindowCoreMixin(
                 return numeric_values[1], numeric_values[0]
         return None
 
-    def _jpl_small_body_persistent_target(self) -> SearchJumpTarget | None:
-        target = self.state.persistent_search_target
-        if target is None:
-            return None
-        if not bool(target.persistent_keep_marker):
-            return None
-        return target
-
     def _clear_search_results(self) -> None:
-        self._clear_persistent_search()
+        self.state.persistent_search_target = None
+        self.state.persistent_search_until_ms = 0.0
         self.state.jump_highlight_name = None
         self.state.jump_highlight_altaz = None
         self.state.jump_highlight_until_ms = 0.0
         self.request_client_update()
-
-    def _clear_persistent_search(self) -> None:
-        self.state.persistent_search_target = None
-        self.state.persistent_search_until_ms = 0.0
-        self.state.persistent_search_reference_time_utc = None
-        self.state.persistent_search_next_refresh_utc = None
-        self.state.persistent_search_last_refresh_utc = None
-        self.state.persistent_search_last_error = None
-        self._persistent_search_refresh_due = False
-
-    def _schedule_persistent_search_refresh(self) -> None:
-        if self._is_shutting_down:
-            return
-        target = self._jpl_small_body_persistent_target()
-        if target is None:
-            self._clear_persistent_search()
-            return
-        next_refresh_utc = self.state.persistent_search_next_refresh_utc
-        if next_refresh_utc is None:
-            reference_time_utc = target.target_time_utc or self._target_time_utc()
-            self.state.persistent_search_reference_time_utc = reference_time_utc
-            next_refresh_utc = reference_time_utc + timedelta(hours=1)
-            self.state.persistent_search_next_refresh_utc = next_refresh_utc
-
-    def _start_persistent_search_refresh(self, *, reason: str = "timer") -> bool:
-        target = self._jpl_small_body_persistent_target()
-        if target is None:
-            self._clear_persistent_search()
-            return False
-        query_time_utc = self.state.persistent_search_next_refresh_utc
-        if query_time_utc is None:
-            query_time_utc = target.target_time_utc or self._target_time_utc()
-        if self._jpl_small_body_controller is None:
-            return False
-        return self._jpl_small_body_controller.update(
-            target=target,
-            target_time_utc=query_time_utc,
-            reason=reason,
-        )
-
-    def _on_jpl_started(self, payload: object) -> None:
-        banner = ""
-        if isinstance(payload, dict):
-            banner = str(payload.get("banner", "")).strip()
-        if banner:
-            self.state.persistent_search_last_error = None
-        self.request_client_update()
-
-    def _log_persistent_search_target_update(
-        self,
-        *,
-        action: str,
-        target: SearchJumpTarget,
-        target_time_utc: datetime,
-        alt_deg: float,
-        az_deg: float,
-    ) -> None:
-        logger.info(
-            "JPL persistent target %s: label=%s kind=%s group=%s target_time_utc=%s alt=%.1f az=%.1f command=%s",
-            action,
-            str(target.label).strip() or "<unnamed>",
-            str(target.kind).strip() or "<unknown>",
-            str(target.jpl_group).strip() or "<none>",
-            target_time_utc.astimezone(timezone.utc).isoformat(),
-            float(alt_deg),
-            float(az_deg) % 360.0,
-            str(target.command).strip() or "<missing>",
-        )
-
-    def _on_jpl_ready(self, payload: object) -> None:
-        if not isinstance(payload, dict):
-            return
-        target = payload.get("target")
-        if not isinstance(target, SearchJumpTarget):
-            return
-        current_target = self.state.persistent_search_target
-        if current_target is None:
-            return
-        if (
-            current_target.command != target.command
-            or current_target.label != target.label
-        ):
-            return
-        target_time_utc = payload.get("target_time_utc")
-        if not isinstance(target_time_utc, datetime):
-            target_time_utc = current_target.target_time_utc or self._target_time_utc()
-        horizons_epoch_utc = payload.get("horizons_epoch_utc")
-        horizons_position_km = payload.get("horizons_position_km")
-        horizons_velocity_km_s = payload.get("horizons_velocity_km_s")
-        viewer_data = self.viewer_data
-        projected_altaz = None
-        if not (
-            viewer_data is not None
-            and isinstance(horizons_epoch_utc, datetime)
-            and isinstance(horizons_position_km, (list, tuple))
-            and isinstance(horizons_velocity_km_s, (list, tuple))
-        ):
-            return
-        vector_target = _replace_search_jump_target(
-            current_target,
-            horizons_epoch_utc=horizons_epoch_utc,
-            horizons_position_km=tuple(horizons_position_km),
-            horizons_velocity_km_s=tuple(horizons_velocity_km_s),
-        )
-        projected_altaz = project_jpl_target_altaz_from_state_vector(
-            vector_target,
-            observer_lat=float(viewer_data.location[0]),
-            observer_lon=float(viewer_data.location[1]),
-            observer_height_m=float(viewer_data.observer_height_m),
-            time_obj=self._current_time_obj(),
-        )
-        if projected_altaz is None:
-            return
-        alt_deg, az_deg = projected_altaz
-        updated_target = _replace_search_jump_target(
-            vector_target,
-            alt_deg=alt_deg,
-            az_deg=az_deg,
-            target_time_utc=target_time_utc,
-        )
-        self._log_persistent_search_target_update(
-            action="refreshed",
-            target=updated_target,
-            target_time_utc=target_time_utc,
-            alt_deg=alt_deg,
-            az_deg=az_deg,
-        )
-        self.state.persistent_search_target = updated_target
-        self.state.persistent_search_reference_time_utc = target_time_utc
-        self.state.persistent_search_last_refresh_utc = payload.get("refreshed_at_utc")
-        self.state.persistent_search_last_error = None
-        self.state.persistent_search_next_refresh_utc = target_time_utc + timedelta(
-            hours=1
-        )
-        self.request_client_update()
-        self._schedule_persistent_search_refresh()
-
-    def _on_jpl_failed(self, payload: object) -> None:
-        if not isinstance(payload, dict):
-            return
-        target = payload.get("target")
-        if not isinstance(target, SearchJumpTarget):
-            return
-        current_target = self.state.persistent_search_target
-        if current_target is None:
-            return
-        if (
-            current_target.command != target.command
-            or current_target.label != target.label
-        ):
-            return
-        refreshed_at_utc = payload.get("refreshed_at_utc")
-        if not isinstance(refreshed_at_utc, datetime):
-            refreshed_at_utc = datetime.now(timezone.utc)
-        error_text = str(payload.get("error", "")).strip()
-        banner_text = str(payload.get("banner", "")).strip()
-        last_error = error_text or banner_text
-        if last_error.casefold() == "none":
-            last_error = ""
-        self.state.persistent_search_last_error = last_error
-        self.state.persistent_search_last_refresh_utc = refreshed_at_utc
-        self.state.persistent_search_next_refresh_utc = refreshed_at_utc + timedelta(
-            hours=1
-        )
-        self.request_client_update()
-        self._schedule_persistent_search_refresh()
 
     def _jump_to_search_target(self, target: SearchJumpTarget) -> None:
         target_kind = target.kind
@@ -2104,39 +1921,24 @@ class SkyWindowCoreMixin(
         self.state.jump_highlight_name = target.label
         self.state.jump_highlight_altaz = (target_alt, target_az)
         self.state.jump_highlight_until_ms = (time.monotonic() * 1000.0) + 3000.0
-        reference_time_utc = target.target_time_utc or current_time
-        updated_target = _replace_search_jump_target(
+        self.state.persistent_search_target = _replace_search_jump_target(
             state_vector_target,
             alt_deg=target_alt,
             az_deg=target_az,
             persistent_keep_marker=True,
-            horizons_epoch_utc=state_vector_target.horizons_epoch_utc,
-            horizons_position_km=state_vector_target.horizons_position_km,
-            horizons_velocity_km_s=state_vector_target.horizons_velocity_km_s,
         )
-        self._log_persistent_search_target_update(
-            action="set",
-            target=updated_target,
-            target_time_utc=reference_time_utc,
-            alt_deg=target_alt,
-            az_deg=target_az,
-        )
-        self.state.persistent_search_target = updated_target
         self.state.persistent_search_until_ms = (
             time.monotonic() * 1000.0 + target.marker_duration_seconds * 1000.0
             if target.marker_duration_seconds is not None
             else 0.0
         )
-        self.state.persistent_search_reference_time_utc = reference_time_utc
-        self.state.persistent_search_last_error = None
-        self.state.persistent_search_last_refresh_utc = target.target_time_utc
-        if target.kind in {"jpl_small_body", "jpl_body"}:
-            self.state.persistent_search_next_refresh_utc = (
-                reference_time_utc + timedelta(hours=1)
-            )
-            self._schedule_persistent_search_refresh()
-        else:
-            self.state.persistent_search_next_refresh_utc = None
+        logger.info(
+            "Search target set: label=%s kind=%s alt=%.1f az=%.1f",
+            str(target.label).strip() or "<unnamed>",
+            str(target.kind).strip() or "<unknown>",
+            target_alt,
+            target_az,
+        )
         QTimer.singleShot(0, self._finalize_view_direction_change)
 
     def _search_place_jump_targets(
@@ -2295,8 +2097,6 @@ class SkyWindowCoreMixin(
                 meteor_controller.shutdown()
             if self._tropical_cyclone_controller is not None:
                 self._tropical_cyclone_controller.shutdown()
-            if self._jpl_small_body_controller is not None:
-                self._jpl_small_body_controller.shutdown()
             if self._terrain_horizon_controller is not None:
                 self._terrain_horizon_controller.shutdown()
             if self._water_overlay_controller is not None:

@@ -15,7 +15,6 @@ from ..overlay_time import (
 from ..precipitation import PRECIPITATION_REFRESH_SECONDS, PrecipitationSnapshot
 from ..satellite_constants import SATELLITE_POSITION_REFRESH_INTERVAL_SECONDS
 from ..satellites.types import SatelliteOmmRecord
-from ..search.jpl import project_jpl_target_altaz_from_state_vector
 from ..tropical_cyclones.cache import (
     TROPICAL_CYCLONE_CACHE_TTL_SECONDS,
     TROPICAL_CYCLONE_CHECK_INTERVAL_SECONDS,
@@ -174,41 +173,6 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         self.state.satellite_projection_next_refresh_utc = datetime.now(
             timezone.utc
         ) + timedelta(seconds=SATELLITE_POSITION_REFRESH_INTERVAL_SECONDS)
-        self.request_client_update()
-
-    def refresh_projected_persistent_search_target(self) -> None:
-        target = self.state.persistent_search_target
-        if target is None:
-            return
-        if self._viewport_interaction_active():
-            return
-        if not bool(target.persistent_keep_marker):
-            return
-        if target.kind not in {"jpl_small_body", "jpl_body"}:
-            return
-        projected_altaz = project_jpl_target_altaz_from_state_vector(
-            target,
-            observer_lat=float(self.viewer_data.location[0]),
-            observer_lon=float(self.viewer_data.location[1]),
-            observer_height_m=float(self.viewer_data.observer_height_m),
-            time_obj=self._current_time_obj(),
-        )
-        if projected_altaz is None:
-            return
-        alt_deg, az_deg = projected_altaz
-        if (
-            target.alt_deg is not None
-            and target.az_deg is not None
-            and abs(float(target.alt_deg) - float(alt_deg)) < 1e-9
-            and abs((float(target.az_deg) % 360.0) - float(az_deg)) < 1e-9
-        ):
-            return
-        updated_target = replace(
-            target,
-            alt_deg=float(alt_deg),
-            az_deg=float(az_deg) % 360.0,
-        )
-        self.state.persistent_search_target = updated_target
         self.request_client_update()
 
     def _on_satellite_started(self, payload: dict) -> None:

@@ -13,7 +13,6 @@ from zstarview.aircraft.cache import CachedAircraftSnapshotSet
 from zstarview.aircraft.opensky import AircraftBoundingBox
 from zstarview.clouddisc.types import DownloadCancelledError
 from zstarview.gui.aircraft_controller import AircraftController
-from zstarview.gui.jpl_small_body_controller import JplSmallBodyController
 from zstarview.gui.satellite_controller import SatelliteController
 from zstarview.gui.sky_worker import SkyDataWorker
 from zstarview.gui.terrain_controller import TerrainHorizonController
@@ -175,20 +174,6 @@ def test_aircraft_controller_labels_rate_limited_skip() -> None:
     assert payloads
     assert payloads[0]["source_snapshot"].refreshed_at_utc is None
     assert payloads[0]["banner"] == "Aircraft: deferred"
-
-
-def test_jpl_controller_shutdown_waits(monkeypatch) -> None:
-    controller = JplSmallBodyController()
-    target = SimpleNamespace(label="demo", command="COMMAND", object_key="")
-
-    def trigger_update() -> None:
-        controller.update(
-            target=target,
-            target_time_utc=datetime(2026, 4, 25, 0, 0, tzinfo=timezone.utc),
-            reason="manual",
-        )
-
-    _assert_shutdown_waits(monkeypatch, controller, trigger_update)
 
 
 def test_terrain_controller_shutdown_waits(monkeypatch, tmp_path) -> None:

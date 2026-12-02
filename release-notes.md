@@ -10,6 +10,8 @@
   `--search-object` is an alias for `--search`. Viewer startup selects
   the first match; image export reports multiple matches and supports
   `--list` for both search types. Remove `--search-keep-marker`.
+- JPL search results are no longer refreshed hourly; like other
+  results, their marker stays where it was found.
 - Search respects explicitly specified view-center axes in the viewer
   and image export, adjusting the other axis toward the target.
 - Adjust nearby building wall fill with solar altitude, keeping walls

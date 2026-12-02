@@ -312,7 +312,6 @@ class _WindowStub:
         self._road_night_lights_controller = values.get(
             "_road_night_lights_controller", None
         )
-        self._jpl_small_body_controller = values.get("_jpl_small_body_controller", None)
         self._terrain_horizon_controller = values.get(
             "_terrain_horizon_controller", None
         )
@@ -574,24 +573,6 @@ class _WindowStub:
             if len(numeric_values) >= 2:
                 return numeric_values[1], numeric_values[0]
         return None
-
-    def _clear_persistent_search(self) -> None:
-        if self.state is None:
-            return
-        self.state.persistent_search_target = None
-        self.state.persistent_search_reference_time_utc = None
-        self.state.persistent_search_next_refresh_utc = None
-        self.state.persistent_search_last_refresh_utc = None
-        self.state.persistent_search_last_error = None
-
-    def _schedule_persistent_search_refresh(self) -> None:
-        return None
-
-    def _log_persistent_search_target_update(self, **kwargs) -> None:
-        window_module.SkyWindowCoreMixin._log_persistent_search_target_update(
-            self,
-            **kwargs,
-        )
 
     def _viewport_interaction_active(self) -> bool:
         state = self.state

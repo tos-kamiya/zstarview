@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from .composite import SkyCompositorCache
     from .geosatellite_controller import GeoSatelliteController
     from .geosatellite_state import GeoSatelliteState
-    from .jpl_small_body_controller import JplSmallBodyController
     from .meteor_controller import MeteorController
     from .meteor_state import MeteorState
     from .moon_hover_controller import MoonHoverController
@@ -159,7 +158,6 @@ class SkyWindowSharedState(SkyWindowSharedMethods):
     _aircraft_controller: AircraftController | None
     _cloud_controller: CloudController | None
     _geosatellite_controller: GeoSatelliteController | None
-    _jpl_small_body_controller: JplSmallBodyController | None
     _meteor_controller: MeteorController | None
     _moon_hover_controller: MoonHoverController
     _precipitation_controller: PrecipitationController | None

@@ -85,7 +85,6 @@ class SkyWindowUpdatesMixin(
             self._aircraft_controller,
             getattr(self, "_meteor_controller", None),
             self._tropical_cyclone_controller,
-            self._jpl_small_body_controller,
             self._terrain_horizon_controller,
             self._water_overlay_controller,
             getattr(self, "_precipitation_controller", None),
@@ -211,18 +210,6 @@ class SkyWindowUpdatesMixin(
         """Handle due source updates, including jobs that still combine fetch and projection."""
         if busy:
             return False
-
-        persistent_next_refresh = self.state.persistent_search_next_refresh_utc
-        if (
-            isinstance(persistent_next_refresh, datetime)
-            and now_utc >= persistent_next_refresh
-        ):
-            started = self._start_persistent_search_refresh(reason="scheduler")
-            if started:
-                self.state.persistent_search_next_refresh_utc = (
-                    persistent_next_refresh + timedelta(hours=1)
-                )
-                return True
 
         cloud_next_refresh = self.state.cloud_next_refresh_utc
         if (

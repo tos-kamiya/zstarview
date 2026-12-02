@@ -40,7 +40,7 @@ def _opaque_item() -> Any:
     return object()
 
 
-def test_jump_to_jpl_major_body_target_keeps_overlay_without_refresh() -> None:
+def test_jump_to_jpl_major_body_target_keeps_overlay() -> None:
     dummy = _WindowStub()
     dummy.viewer_data = ViewerData(
         location=(35.0, 139.0),
@@ -90,9 +90,8 @@ def test_jump_to_jpl_major_body_target_keeps_overlay_without_refresh() -> None:
 
     assert dummy.state.persistent_search_target is not None
     assert dummy.state.persistent_search_target.label == "Mars"
-    assert dummy.state.persistent_search_next_refresh_utc == datetime(
-        2026, 4, 18, 13, 0, tzinfo=timezone.utc
-    )
+    assert dummy.state.persistent_search_target.alt_deg == 15.0
+    assert dummy.state.persistent_search_target.horizons_position_km == (1.0, 2.0, 3.0)
 
 
 def test_reproject_satellite_overlay_falls_back_to_disk_cache() -> None:
