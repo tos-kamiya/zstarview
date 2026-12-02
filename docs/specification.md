@@ -1245,10 +1245,11 @@ Display tone curveは、色再現性や端部階調の識別能力が十分で�
 
 `zstarview-gui` は、起動前設定ダイアログを先に開いてから GUI 本体を起動する専用エントリポイントとして扱ってよい。
 
-- タブは `Observing Conditions`、`Celestial`、`Atmosphere`、`Ground`、`General` の順とする。
+- タブは `Observing Conditions`、`Search`、`Celestial`、`Atmosphere`、`Ground`、`General` の順とする。
 - ダイアログの初期幅は、各タブの内容が横スクロールなしで収まる幅とする（最小 680 px、画面幅の 95% を上限とする）。
 - `Observing Conditions` は折りたたみ可能な `Location`、`View`、`Time` の3セクションに分け、観測地点、視線・画角、観測時刻をまとめて扱う。
 - 起動ダイアログの `View` では `Vertical FOV` を指定できる。既定値の `auto` は `Edge FOV` と同じ値を使う。数値は 30 度以上かつ `Edge FOV` 以下とする。
+- `Search` では検索なし、天体検索、場所検索を選択できる。検索語と、場所検索の国コード・言語を指定でき、検索条件は起動プロファイルに保存する。場所検索は観測地点を変更しない。
 - `Celestial` は星、月、DSO、アステリズム、天球ガイド、Diffuse skyを扱う。
 - `Atmosphere` は空の色、雲、Geo-satellite、降水予報、熱帯低気圧、航空機、
   GMN メテオ軌跡、人工衛星を扱う。

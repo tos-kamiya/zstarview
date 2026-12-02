@@ -314,6 +314,9 @@ def _apply_gui_profile_to_args(args: argparse.Namespace, profile: dict[str, obje
         "datetime",
         "timezone",
         "search",
+        "search_place",
+        "search_place_countrycode",
+        "search_place_lang",
     }
     location_fields = {
         "city",
@@ -335,7 +338,12 @@ def _apply_gui_profile_to_args(args: argparse.Namespace, profile: dict[str, obje
     structured_city = profile.get("city")
     structured_city_allowed = not any(_is_explicit(field) for field in location_fields)
 
+    explicit_search = _is_explicit("search") or _is_explicit("search_place")
+    search_fields = {"search", "search_place", "search_place_countrycode", "search_place_lang"}
+
     for key, value in profile.items():
+        if explicit_search and key in search_fields:
+            continue
         if key in {"enlarge_moon", "location_source"}:
             continue
         if key == "city" and isinstance(structured_city, dict):

@@ -256,6 +256,7 @@ class StartupDialog(QDialog):
 
         tab_order = (
             "Observing Conditions",
+            "Search",
             "Celestial",
             "Atmosphere",
             "Ground",
@@ -289,6 +290,7 @@ class StartupDialog(QDialog):
             scroll_area.setWidget(tab_widget)
             self._tabs.addTab(scroll_area, tab_name)
 
+        self._build_search_tab()
         self._add_specs()
         self._restore_from_profile(self._base_profile)
 
@@ -330,6 +332,27 @@ class StartupDialog(QDialog):
         if screen is not None:
             width = min(width, int(screen.availableGeometry().width() * 0.95))
         self.resize(width, self.height())
+
+    def _build_search_tab(self) -> None:
+        layout = self._tab_layouts["Search"]
+        self._search_mode = QComboBox(self)
+        self._search_mode.addItems(("None", "Object", "Place"))
+        self._search_mode.currentTextChanged.connect(self._sync_search_fields)
+        self._search_query = QLineEdit(self)
+        self._search_query.setPlaceholderText("Object or place name")
+        self._search_place_countrycode = QLineEdit(self)
+        self._search_place_countrycode.setPlaceholderText("Optional, e.g. JP")
+        self._search_place_lang = QLineEdit(self)
+        self._search_place_lang.setPlaceholderText("en")
+        layout.addRow("Search", self._search_mode)
+        layout.addRow("Query", self._search_query)
+        layout.addRow("Country code", self._search_place_countrycode)
+        layout.addRow("Language", self._search_place_lang)
+
+    def _sync_search_fields(self, mode: str) -> None:
+        self._search_query.setEnabled(mode != "None")
+        self._search_place_countrycode.setEnabled(mode == "Place")
+        self._search_place_lang.setEnabled(mode == "Place")
 
     def _add_specs(self) -> None:
         specs = (
@@ -1041,6 +1064,14 @@ class StartupDialog(QDialog):
         else:
             self._set_city_text(_as_text(city_value, key="city"))
             self._clear_place_selection()
+        object_query = str(profile.get("search") or "").strip()
+        place_query = str(profile.get("search_place") or "").strip()
+        mode = "Place" if place_query else "Object" if object_query else "None"
+        self._search_mode.setCurrentText(mode)
+        self._search_query.setText(place_query or object_query)
+        self._search_place_countrycode.setText(str(profile.get("search_place_countrycode") or ""))
+        self._search_place_lang.setText(str(profile.get("search_place_lang") or ""))
+        self._sync_search_fields(mode)
         self._apply_location_mode(self._location_mode_from_profile(profile))
         self._apply_time_source(self._time_source_from_profile(profile))
 
@@ -1079,6 +1110,16 @@ class StartupDialog(QDialog):
                     profile[key] = _tri_bool_to_value(text)
                 else:
                     profile[key] = text
+        search_mode = self._search_mode.currentText()
+        query = self._search_query.text().strip()
+        profile["search"] = query if search_mode == "Object" else None
+        profile["search_place"] = query if search_mode == "Place" else None
+        profile["search_place_countrycode"] = (
+            self._search_place_countrycode.text().strip().lower() or None
+        ) if search_mode == "Place" else None
+        profile["search_place_lang"] = (
+            self._search_place_lang.text().strip() or None
+        ) if search_mode == "Place" else None
         location_mode = self._current_location_mode()
         profile["location_source"] = location_mode
         if location_mode in {"auto", "last"}:
@@ -1118,6 +1159,8 @@ class StartupDialog(QDialog):
         super().accept()
 
     def _validate_profile(self, profile: dict[str, Any]) -> None:
+        if self._search_mode.currentText() != "None" and not self._search_query.text().strip():
+            raise ValueError("Enter a search query or select None.")
         effective_fov = profile | self._fov_overrides
         vertical_fov = effective_fov.get("vertical_fov_deg")
         if vertical_fov is not None and vertical_fov > float(effective_fov.get("edge_fov_deg", 90.0)):

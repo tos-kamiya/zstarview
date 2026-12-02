@@ -98,12 +98,13 @@ def test_startup_dialog_tabs_follow_requested_order() -> None:
 
     assert dialog.width() >= 680
     assert dialog.height() == 520
-    assert dialog._tabs.count() == 5
+    assert dialog._tabs.count() == 6
     assert dialog._tabs.tabText(0) == "Observing Conditions"
-    assert dialog._tabs.tabText(1) == "Celestial"
-    assert dialog._tabs.tabText(2) == "Atmosphere"
-    assert dialog._tabs.tabText(3) == "Ground"
-    assert dialog._tabs.tabText(4) == "General"
+    assert dialog._tabs.tabText(1) == "Search"
+    assert dialog._tabs.tabText(2) == "Celestial"
+    assert dialog._tabs.tabText(3) == "Atmosphere"
+    assert dialog._tabs.tabText(4) == "Ground"
+    assert dialog._tabs.tabText(5) == "General"
     assert list(dialog._observing_sections) == ["Location", "View", "Time"]
     assert all(section.is_expanded() for section in dialog._observing_sections.values())
     dialog._observing_sections["Location"]._button.setChecked(False)
@@ -497,3 +498,50 @@ def test_vertical_fov_profile_defaults_to_auto_and_accepts_degrees() -> None:
     field.setText("100")
     with pytest.raises(ValueError, match="less than or equal to Edge FOV"):
         dialog._validate_profile(dialog.selected_profile())
+
+
+def test_search_tab_restores_and_saves_place_query() -> None:
+    from zstarview.cli.args import parse_args
+    from zstarview.gui.viewer import _apply_gui_profile_to_args
+
+    dialog = StartupDialog(profile={"search_place": "Tokyo Station", "search_place_countrycode": "jp", "search_place_lang": "ja"})
+    assert dialog._search_mode.currentText() == "Place"
+    assert dialog._search_query.text() == "Tokyo Station"
+    assert dialog._search_place_countrycode.isEnabled()
+    profile = dialog.selected_profile()
+    dialog._validate_profile(profile)
+    args = parse_args([])
+    _apply_gui_profile_to_args(args, profile)
+    assert (args.search, args.search_place, args.search_place_countrycode, args.search_place_lang) == (None, "Tokyo Station", "jp", "ja")
+    dialog._search_mode.setCurrentText("Object")
+    dialog._search_query.setText("Sirius")
+    assert not dialog._search_place_countrycode.isEnabled()
+    profile = dialog.selected_profile()
+    assert profile["search"] == "Sirius"
+    assert profile["search_place"] is None
+    assert profile["search_place_lang"] is None
+    dialog.reset_to_defaults()
+    assert dialog._search_mode.currentText() == "None"
+    assert not dialog._search_query.isEnabled()
+
+
+def test_search_tab_requires_a_query_for_selected_mode() -> None:
+    dialog = StartupDialog()
+    dialog._search_mode.setCurrentText("Object")
+    with pytest.raises(ValueError, match="search query"):
+        dialog._validate_profile(dialog.selected_profile())
+
+
+def test_explicit_cli_search_overrides_opposite_profile_search() -> None:
+    from zstarview.cli.args import parse_args
+    from zstarview.gui.viewer import _apply_gui_profile_to_args
+
+    args = parse_args(["--search-object", "Sirius"])
+    _apply_gui_profile_to_args(args, {"search_place": "Tokyo", "search_place_countrycode": "jp"})
+    assert args.search == "Sirius"
+    assert args.search_place is None
+    args = parse_args(["--search-place", "Tokyo", "--search-place-lang", "ja"])
+    _apply_gui_profile_to_args(args, {"search": "Sirius"})
+    assert args.search is None
+    assert args.search_place == "Tokyo"
+    assert args.search_place_lang == "ja"
