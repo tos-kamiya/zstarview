@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
+import math
 from typing import Any
 
 import numpy as np
@@ -26,6 +27,19 @@ ASTERISM_BASE_MID_WIDTH = 2.0
 ASTERISM_HIGHLIGHT_MID_WIDTH = 2.2
 ASTERISM_HIGHLIGHT_CORE_WIDTH = 1.0
 DEFAULT_ASTERISM_OPACITY = 0.1
+ASTERISM_ENDPOINT_GAP_PX = 5.0
+
+
+def _trim_endpoint(points: list[tuple[float, float]], distance: float) -> list[tuple[float, float]]:
+    """Trim a projected polyline by distance from its first endpoint."""
+    for index, (start, end) in enumerate(zip(points, points[1:])):
+        length = math.hypot(end[0] - start[0], end[1] - start[1])
+        if length > distance:
+            fraction = distance / length
+            new_start = (start[0] + fraction * (end[0] - start[0]), start[1] + fraction * (end[1] - start[1]))
+            return [new_start, *points[index + 1 :]]
+        distance -= length
+    return []
 
 
 def draw_asterisms(
@@ -124,7 +138,18 @@ def draw_asterisms(
                     edge_fov_deg=float(viewer_data.edge_fov_deg),
                 )
                 arc_points.append((nx_i, ny_i))
-            for raw_frag in split_by_gaps(arc_points):
+            fragments = split_by_gaps(arc_points)
+            gap = ASTERISM_ENDPOINT_GAP_PX / max(1.0e-6, float(geometry.radius))
+            if len(fragments) == 1:
+                trimmed = _trim_endpoint(fragments[0], gap)
+                trimmed = list(reversed(_trim_endpoint(list(reversed(trimmed)), gap)))
+                if trimmed:
+                    fragments = [trimmed]
+            for index, raw_frag in enumerate(fragments):
+                if len(fragments) > 1 and index == 0:
+                    raw_frag = _trim_endpoint(raw_frag, gap)
+                if len(fragments) > 1 and index == len(fragments) - 1:
+                    raw_frag = list(reversed(_trim_endpoint(list(reversed(raw_frag)), gap)))
                 clipped_frags = _clip_polyline_to_radius(raw_frag, clip_radius)
                 for frag in clipped_frags:
                     if len(frag) < 2:

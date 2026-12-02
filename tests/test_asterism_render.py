@@ -101,6 +101,30 @@ def test_draw_asterisms_draws_dim_overlay_without_hover(monkeypatch) -> None:
     assert painter.polyline_count == 1
 
 
+def test_trim_endpoint_follows_polyline_and_handles_short_segments() -> None:
+    points = [(0.0, 0.0), (3.0, 0.0), (3.0, 4.0)]
+    assert render_asterisms._trim_endpoint(points, 5.0) == [(3.0, 2.0), (3.0, 4.0)]
+    assert render_asterisms._trim_endpoint(points, 7.0) == []
+
+
+def test_short_asterism_segment_connects_stars(monkeypatch) -> None:
+    painter = DummyPainter()
+    geometry = ScreenGeometry(center=(120, 90), radius=70)
+    viewer = ViewerData(location=(35.0, 139.0), timezone_name="UTC", city_name="Tokyo", view_center=(45.0, 180.0))
+    celestial_data = _celestial_data_with_asterism_star_positions()
+    celestial_data.stars["az"] = np.array([179.0, 181.0])
+    monkeypatch.setattr(render_asterisms, "ASTERISMS", (Asterism("test", "Test", (("HIP1", "HIP2"),)),))
+
+    render_asterisms.draw_asterisms(
+        painter, geometry, viewer, celestial_data, None, QFont(), theme=THEME_STYLES_BY_PRESET["night"]
+    )
+
+    assert len(painter.polylines) == 1
+    for point, az in zip((painter.polylines[0][0], painter.polylines[0][-1]), (179.0, 181.0)):
+        nx, ny = render_asterisms.altaz_to_normalized_xy(45.0, az, viewer.view_center, edge_fov_deg=viewer.edge_fov_deg)
+        assert point == pytest.approx(render_asterisms.normalized_to_screen_xy(nx, ny, geometry))
+
+
 def test_draw_asterisms_keeps_dim_overlay_base_widths_fixed(monkeypatch) -> None:
     painter = DummyPainter()
     geometry = ScreenGeometry(center=(120, 90), radius=70)
