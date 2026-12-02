@@ -782,6 +782,23 @@ def test_draw_urban_outline_layer_skips_when_hidden(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("sun_alt_deg", "expected_factor"),
+    [(10.0, 0.4), (0.0, 0.4), (-4.5, 0.7), (-9.0, 1.0), (-20.0, 1.0)],
+)
+def test_urban_wall_fill_factor_follows_solar_altitude(
+    sun_alt_deg: float, expected_factor: float
+) -> None:
+    scene = _make_scene()
+    for azimuth in (90.0, 270.0):
+        scene.celestial_data.planets = [
+            PlanetBody(name="sun", alt=sun_alt_deg, az=azimuth, symbol="Sun", is_visible=True)
+        ]
+        assert pipeline_module.scene_urban_wall_fill_factor(scene) == pytest.approx(expected_factor)
+    scene.celestial_data.planets = []
+    assert pipeline_module.scene_urban_wall_fill_factor(scene) == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize(
+    ("sun_alt_deg", "expected_factor"),
     [
         (40.0, 0.05),
         (-4.0, 0.05),

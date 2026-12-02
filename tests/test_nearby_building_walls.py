@@ -154,6 +154,7 @@ def test_overlapping_wall_patches_are_composited_once() -> None:
             walls,
             opacity=0.2,
             fill_opacity_factor=fill_factor,
+            wall_fill_opacity_factor=fill_factor,
             inverted_city=inverted,
             split_by_gaps_func=lambda points: [points],
             **projection_args,
@@ -181,7 +182,7 @@ def test_overlapping_wall_patches_are_composited_once() -> None:
     assert roof_only.pixelColor(100, 100).alpha() > 0
     for scalar in (False, True):
         daylight = render([wall], scalar=scalar, fill_factor=0.05)
-        assert daylight.pixelColor(100, 100).alpha() == round(255 * 0.2 * 0.75 * 0.5)
+        assert daylight.pixelColor(100, 100).alpha() == round(255 * 0.2 * 0.75 * 0.4)
         assert render([wall], scalar=scalar, fill_factor=0.0) == daylight
         assert render([far], scalar=scalar, fill_factor=0.05) == daylight
         legacy_wall = replace(far, wall_opacity_level=3)

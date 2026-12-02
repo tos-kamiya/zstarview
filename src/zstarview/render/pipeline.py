@@ -131,6 +131,16 @@ def scene_urban_roof_night_factor(scene: RenderSceneData) -> float:
     return float(night_light_strength_factor(sun_alt_deg))
 
 
+def scene_urban_wall_fill_factor(scene: RenderSceneData) -> float:
+    """Interpolate wall opacity linearly between solar altitudes 0 and -9."""
+    sun_alt_deg = _sun_alt_deg(scene.celestial_data)
+    floor = render_terrain.NEARBY_WALL_FILL_FACTOR_FLOOR
+    if sun_alt_deg is None:
+        return floor
+    night_fraction = max(0.0, min(1.0, -sun_alt_deg / 9.0))
+    return floor + (1.0 - floor) * night_fraction
+
+
 def scene_night_light_opacity_factor(
     scene: RenderSceneData, viewer: ViewerData
 ) -> float:
@@ -670,6 +680,7 @@ def _draw_urban_outline_layer(
         scene.urban_outlines,
         opacity=style.urban_outline_opacity,
         fill_opacity_factor=scene_urban_outline_fill_factor(scene, viewer),
+        wall_fill_opacity_factor=scene_urban_wall_fill_factor(scene),
         line_width_scale=1.0,
         layer_style=style.theme.overlays.urban_outline,
         inverted_city=bool(style.inverted_city_enabled),
