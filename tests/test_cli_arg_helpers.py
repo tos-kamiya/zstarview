@@ -23,6 +23,7 @@ def _build_export_like_parser() -> argparse.ArgumentParser:
         include_startup_overlay_arguments=False,
     )
     parser.add_argument("--edge-fov-deg", type=float, default=95.0)
+    parser.add_argument("--vertical-fov-deg", type=float, default=None)
     return parser
 
 

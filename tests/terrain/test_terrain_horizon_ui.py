@@ -209,6 +209,7 @@ def _install_menu_action_helpers(
 
     dummy._add_menu_action = _add_menu_action
     dummy._add_checkable_menu_action = _add_checkable_menu_action
+    dummy._clear_search_results = lambda: None
 
 
 def test_prepare_window_user_options_normalizes_terrain_horizon_fields() -> None:
@@ -977,6 +978,7 @@ def test_jpl_small_body_status_line_includes_altaz() -> None:
     dummy.state = SimpleNamespace(
         persistent_search_target=SimpleNamespace(
             label="Voyager 1",
+            kind="jpl_body",
             alt_deg=23.3005,
             az_deg=91.2564,
             jpl_group="mb",
@@ -1006,6 +1008,7 @@ def test_jpl_small_body_status_line_omits_literal_none_error() -> None:
     dummy.state = SimpleNamespace(
         persistent_search_target=SimpleNamespace(
             label="Voyager 1",
+            kind="jpl_small_body",
             alt_deg=48.6,
             az_deg=245.6,
             jpl_group="sb",
@@ -2259,6 +2262,7 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
     dummy.request_sky_data_update = lambda: sync_calls.append("request")
     dummy.update = lambda: sync_calls.append("update")
     dummy._clear_persistent_search = lambda: sync_calls.append("clear")
+    dummy._log_persistent_search_target_update = lambda *args, **kwargs: None
     dummy._search_view_center_base = (20.0, 30.0)
     dummy._search_view_center_alt_specified = False
     dummy._search_view_center_az_specified = False
@@ -2277,12 +2281,12 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
     assert dummy.state.jump_highlight_name == "Circlet"
     assert dummy.state.jump_highlight_altaz == (-12.5, 210.0)
     assert dummy.state.jump_highlight_until_ms > 0.0
+    assert dummy.state.persistent_search_target.alt_deg == -12.5
     assert sync_calls == [
         "begin-viewport",
         "sync",
         "update-stars",
         "request-client",
-        "clear",
         "request",
     ]
 

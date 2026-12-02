@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-PY_VERSIONS=("3.10" "3.11" "3.12" "3.13" "3.14")
-MYPY_VERSIONS=("3.10" "3.14")
+PY_VERSIONS=("3.11" "3.12" "3.13" "3.14")
+MYPY_VERSIONS=("3.11" "3.14")
 RUN_PYTEST=1
 RUN_MYPY=0
 RUN_COMPILEALL=1
@@ -18,16 +18,16 @@ Usage:
   scripts/run_python_matrix.sh [options]
 
 Options:
-  --pytest-only     Run only pytest across 3.10/3.11/3.12/3.13/3.14
-  --with-mypy       Also run mypy on representative versions (3.10 and 3.14)
-  --mypy-only       Run only mypy on representative versions (3.10 and 3.14)
-  --mypy-all        Run mypy across 3.10/3.11/3.12/3.13/3.14
-  --compileall-only Run only compileall across 3.10/3.11/3.12/3.13/3.14
+  --pytest-only     Run only pytest across 3.11/3.12/3.13/3.14
+  --with-mypy       Also run mypy on representative versions (3.11 and 3.14)
+  --mypy-only       Run only mypy on representative versions (3.11 and 3.14)
+  --mypy-all        Run mypy across 3.11/3.12/3.13/3.14
+  --compileall-only Run only compileall across 3.11/3.12/3.13/3.14
   --skip-install    Reuse existing venvs without reinstalling .[dev]
   -h, --help        Show this help
 
 Default:
-  Create/update .venv-3.10 .. .venv-3.14, install .[dev], then run
+  Create/update .venv-3.11 .. .venv-3.14, install .[dev], then run
   pytest and compileall for each version.
 EOF
 }

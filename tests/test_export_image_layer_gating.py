@@ -241,6 +241,7 @@ def test_render_image_draws_direction_grid_when_requested(monkeypatch) -> None:
             view_center=(0.0, 0.0),
             edge_fov_deg=95.0,
             content_fov_deg=100.0,
+            vertical_fov_deg=45.0,
         ),
         celestial_data=SimpleNamespace(time=None),
     )
@@ -284,6 +285,7 @@ def test_render_image_starts_with_transparent_canvas(monkeypatch) -> None:
             view_center=(0.0, 0.0),
             edge_fov_deg=90.0,
             content_fov_deg=90.0,
+            vertical_fov_deg=45.0,
         ),
         celestial_data=SimpleNamespace(time=None),
     )
@@ -317,6 +319,7 @@ def test_render_image_places_time_of_day_marker_in_top_left(monkeypatch) -> None
             view_center=(0.0, 0.0),
             edge_fov_deg=95.0,
             content_fov_deg=100.0,
+            vertical_fov_deg=45.0,
         ),
         celestial_data=SimpleNamespace(time=None),
     )
@@ -743,6 +746,7 @@ def test_main_uses_independent_layer_deadlines(monkeypatch, cloud_source_availab
         view_alt_deg=12.0,
         view_az_deg=180.0,
         content_fov_deg=100.0,
+        vertical_fov_deg=45.0,
         height_add_m=1.7,
         location_height_label=None,
         location_height_m=0.0,
@@ -975,6 +979,7 @@ def test_main_parallelizes_independent_export_layers(monkeypatch) -> None:
         view_az_deg=180.0,
         edge_fov_deg=60.0,
         content_fov_deg=100.0,
+        vertical_fov_deg=45.0,
         view_center=(0.0, 0.0),
         height_add_m=1.7,
         location_height_label=None,
