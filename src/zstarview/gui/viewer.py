@@ -80,6 +80,7 @@ from ..runtime_diagnostics import (
 )
 from ..search.jpl import search_jpl_targets
 from ..search.resolver import resolve_search_targets
+from ..search.places import resolve_place_search
 from ..search.satellites import search_satellite_targets
 from ..startup_log import BufferedStartupLogHandler
 from ..types import ViewerData
@@ -138,7 +139,8 @@ class _StartupBootstrap(QObject):
 
     def _run(self) -> None:
         try:
-            startup_search = str(getattr(self._args, "search", "") or "").strip()
+            place_search = str(getattr(self._args, "search_place", "") or "").strip()
+            startup_search = place_search or str(getattr(self._args, "search", "") or "").strip()
             city = resolve_launch_location(
                 getattr(self._args, "city", None),
                 place_query=getattr(self._args, "place", None),
@@ -165,34 +167,33 @@ class _StartupBootstrap(QObject):
             startup_search_target = None
             if startup_search:
                 startup_target_time_utc = target_time_utc_from_delta(delta_t)
-                try:
+                if place_search:
+                    resolution = resolve_place_search(
+                        place_search,
+                        countrycode=getattr(self._args, "search_place_countrycode", None),
+                        language=getattr(self._args, "search_place_lang", None) or "en",
+                    )
+                else:
                     resolution = resolve_search_targets(
                         startup_search,
                         self._catalogs.named_stars_search_all,
-                        satellite_search_callback=lambda query: (
-                            search_satellite_targets(
-                                query,
-                                target_time_utc=startup_target_time_utc,
-                            )
+                        satellite_search_callback=lambda query: search_satellite_targets(
+                            query, target_time_utc=startup_target_time_utc
                         ),
                         jpl_search_callback=lambda query: search_jpl_targets(
-                            query,
-                            target_time_utc=startup_target_time_utc,
+                            query, target_time_utc=startup_target_time_utc
                         ),
                     )
-                except Exception as exc:
-                    logger.error("Startup search failed: %s", exc)
-                else:
-                    if (
-                        len(resolution.candidates) == 1
-                        and resolution.selected_target is not None
-                    ):
-                        startup_search_target = resolution.selected_target
-                        if bool(getattr(self._args, "search_keep_marker", False)):
-                            startup_search_target = replace(
-                                startup_search_target,
-                                persistent_keep_marker=True,
-                            )
+                count = len(resolution.candidates)
+                if not count:
+                    raise LaunchSetupError(f"No search candidates found for {startup_search!r}")
+                chosen = resolution.candidates[0]
+                safe_label = chosen.label.encode("ascii", "backslashreplace").decode("ascii")
+                safe_id = (chosen.object_key or chosen.command or chosen.label).encode(
+                    "ascii", "backslashreplace"
+                ).decode("ascii")
+                logger.info("Search matched %d candidate(s); selected label=%s id=%s", count, safe_label, safe_id)
+                startup_search_target = replace(chosen, marker_duration_seconds=180.0)
             observer_height_value = getattr(self._args, "observer_height_m", None)
             if not isinstance(observer_height_value, (str, int, float)):
                 observer_height_value = getattr(city, "height_add_m", 1.7)

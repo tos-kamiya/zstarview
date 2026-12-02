@@ -215,7 +215,7 @@ def test_search_view_center_for_target_honors_fixed_axes() -> None:
         target_az_deg=220.0,
         fixed_alt=False,
         fixed_az=True,
-    ) == (12.5, 210.0)
+    ) == pytest.approx((12.686636324129058, 210.0))
 
     assert _search_view_center_for_target(
         base_view_center=(5.0, 210.0),
@@ -253,3 +253,24 @@ def test_parse_export_image_args_accepts_zero_skyscraper_radius() -> None:
 def test_parse_export_image_args_rejects_print_cache_dir_with_output() -> None:
     with pytest.raises(SystemExit):
         parse_export_image_args(["--print-cache-dir", "-o", "out.png"])
+
+
+@pytest.mark.parametrize("parse", [
+    lambda argv: parse_export_image_args([*argv, "-o", "out.png"]),
+    lambda argv: __import__("zstarview.cli.args", fromlist=["parse_args"]).parse_args(argv),
+])
+def test_search_object_alias_and_place_options(parse) -> None:
+    args = parse(["--search-object", "Sirius"])
+    assert args.search == "Sirius"
+    args = parse(["--search-place", "Tokyo Station", "--search-place-countrycode", "JP", "--search-place-lang", "ja"])
+    assert (args.search_place, args.search_place_countrycode, args.search_place_lang) == ("Tokyo Station", "jp", "ja")
+    for argv in (["--search", "A", "--search-object", "B"],
+                 ["--search-object", "A", "--search-place", "B"],
+                 ["--search-place-lang", "ja"], ["--search-place", " "]):
+        with pytest.raises(SystemExit):
+            parse(argv)
+
+
+def test_export_list_accepts_place_search() -> None:
+    args = parse_export_image_args(["--search-place", "Tokyo Station", "--list"])
+    assert args.list and args.search_place == "Tokyo Station"

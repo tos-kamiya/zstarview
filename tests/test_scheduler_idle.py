@@ -52,6 +52,7 @@ class _SchedulerProbe(SkyWindowUpdatesMixin):
             cloud_projection_next_refresh_utc=None,
             meteor_next_refresh_utc=None,
             persistent_search_next_refresh_utc=None,
+            persistent_search_until_ms=0.0,
             satellite_next_refresh_utc=None,
             satellite_projection_next_refresh_utc=None,
             aircraft_next_refresh_utc=None,
@@ -370,3 +371,17 @@ def test_scheduler_pauses_display_but_keeps_due_source_refresh() -> None:
     probe._on_scheduler_tick()
 
     assert [name for name, _ in probe.start_calls] == ["cloud", "sky"]
+
+
+def test_search_result_expires_during_viewport_interaction(monkeypatch) -> None:
+    probe = _SchedulerProbe()
+    probe.state.persistent_search_until_ms = 180000.0
+    probe.state.viewport_interaction_mode = True
+    cleared = []
+    probe._clear_search_results = lambda: cleared.append(True)
+    monkeypatch.setattr("zstarview.gui.window_updates.time.monotonic", lambda: 179.0)
+    probe._on_scheduler_tick()
+    assert not cleared
+    monkeypatch.setattr("zstarview.gui.window_updates.time.monotonic", lambda: 180.0)
+    probe._on_scheduler_tick()
+    assert cleared == [True]

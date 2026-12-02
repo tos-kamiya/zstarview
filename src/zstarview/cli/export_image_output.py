@@ -20,6 +20,9 @@ from ..paths import OBSERVER_MAX_ALT_DEG, OBSERVER_MIN_ALT_DEG
 from ..render import background as render_background
 from ..render.pipeline import RenderStyle
 from ..search.models import SearchJumpTarget
+from ..search.view_center import (
+    search_view_center_for_target as _search_view_center_for_target,  # noqa: F401
+)
 from ..types import CelestialData, ViewerData
 from .export_image_support import (
     EXPORT_IMAGE_METADATA_SCHEMA,
@@ -349,21 +352,3 @@ def _clamp_view_center_altitude(alt_deg: float) -> float:
     return max(
         float(OBSERVER_MIN_ALT_DEG), min(float(OBSERVER_MAX_ALT_DEG), float(alt_deg))
     )
-
-def _search_view_center_for_target(
-    *,
-    base_view_center: tuple[float, float],
-    target_alt_deg: float,
-    target_az_deg: float,
-    fixed_alt: bool,
-    fixed_az: bool,
-) -> tuple[float, float]:
-    view_center_alt = (
-        float(base_view_center[0])
-        if fixed_alt
-        else host()._clamp_view_center_altitude(target_alt_deg)
-    )
-    view_center_az = (
-        float(base_view_center[1]) if fixed_az else float(target_az_deg) % 360.0
-    )
-    return view_center_alt, view_center_az

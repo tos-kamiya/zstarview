@@ -49,7 +49,7 @@
 ### 共通の CLI と解決ルール
 
 - `--place`、`--place-countrycode`、`--place-lang` はオンラインの place 検索を使う。
-- `--search` と `--search-keep-marker` は GUI の検索と export-image の検索で共有する。
+- `--search` の視線計算は GUI と export-image で共有する。
 - `--list` は export-image 専用とする。
 - tower / mountain viewpoint のデータセット問い合わせは即時終了パスとして扱い、GUI 本体へは入らない。
 

@@ -5,6 +5,7 @@ import pytest
 from zstarview.cli import args as cli_args
 
 REMOVED_OPTIONS = [
+    ["--search-keep-marker"],
     ["--urban-outline-feature-type", "building"],
     ["--urban-outline-min-building-height-m", "10"],
     ["-b", "10"],

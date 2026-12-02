@@ -811,7 +811,18 @@ def test_jump_to_jpl_small_body_target_uses_state_vector_when_present(
     )
 
 
-def test_jump_to_jpl_small_body_target_honors_fixed_search_axes() -> None:
+@pytest.mark.parametrize(
+    ("fixed_alt", "fixed_az", "expected"),
+    [
+        (False, False, (12.5, 220.0)),
+        (True, False, (5.0, 220.0)),
+        (False, True, (12.686636324129058, 210.0)),
+        (True, True, (5.0, 210.0)),
+    ],
+)
+def test_jump_to_jpl_small_body_target_honors_fixed_search_axes(
+    fixed_alt: bool, fixed_az: bool, expected: tuple[float, float]
+) -> None:
     dummy = _WindowStub()
     dummy.viewer_data = ViewerData(
         location=(35.0, 139.0),
@@ -821,8 +832,8 @@ def test_jump_to_jpl_small_body_target_honors_fixed_search_axes() -> None:
         observer_height_m=1.7,
     )
     dummy._search_view_center_base = (5.0, 210.0)
-    dummy._search_view_center_alt_specified = True
-    dummy._search_view_center_az_specified = False
+    dummy._search_view_center_alt_specified = fixed_alt
+    dummy._search_view_center_az_specified = fixed_az
     dummy.state = SkyWindowState(
         render_view_center=(5.0, 210.0),
         persistent_search_target=None,
@@ -860,7 +871,7 @@ def test_jump_to_jpl_small_body_target_honors_fixed_search_axes() -> None:
             ),
         )
 
-    assert dummy.viewer_data.view_center == (5.0, 220.0)
+    assert dummy.viewer_data.view_center == pytest.approx(expected)
 
 
 def test_jump_to_jpl_small_body_target_can_disable_fixed_search_axes() -> None:
@@ -969,7 +980,7 @@ def test_jump_to_jpl_small_body_target_without_keep_flags_clears_overlay() -> No
             ),
         )
 
-    assert dummy.state.persistent_search_target is None
+    assert dummy.state.persistent_search_target.label == "Ceres"
 
 
 def test_jpl_small_body_failure_reschedules_one_hour_later() -> None:

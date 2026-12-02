@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -92,19 +91,11 @@ class PlaceSearchDialog(QDialog):
         self._status.setVisible(False)
         layout.addWidget(self._status)
 
-        self._cli_view_center_keep = QCheckBox("Keep CLI-specified Alt/Az", self)
-        cli_view_center_enabled = (
-            self._cli_view_center_alt_specified or self._cli_view_center_az_specified
-        )
-        self._cli_view_center_keep.setEnabled(cli_view_center_enabled)
-        self._cli_view_center_keep.setChecked(cli_view_center_enabled)
+        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
         if show_cli_view_center_checkbox:
-            cli_keep_row = QHBoxLayout()
-            cli_keep_row.addWidget(self._cli_view_center_keep)
-            cli_keep_row.addStretch(1)
-            layout.addLayout(cli_keep_row)
+            layout.addWidget(self._keep_view_center)
         else:
-            self._cli_view_center_keep.setVisible(False)
+            self._keep_view_center.setVisible(False)
 
         self._list = QListWidget(self)
         self._list.itemDoubleClicked.connect(self._on_item_double_clicked)
@@ -127,7 +118,9 @@ class PlaceSearchDialog(QDialog):
             return None
         return replace(
             target,
-            preserve_cli_view_center=self._cli_view_center_keep.isChecked(),
+            keep_view_center=self._keep_view_center.isChecked(),
+            marker_duration_seconds=180.0,
+            preserve_cli_view_center=False,
         )
 
     def search_query(self) -> str:

@@ -193,7 +193,6 @@ def _make_args(*, close_on_startup_error: bool) -> SimpleNamespace:
         observer_height_m=None,
         use_building_top=False,
         search="",
-        search_keep_marker=False,
         view_center_alt_specified=False,
         view_center_az_specified=False,
     )
@@ -359,3 +358,79 @@ def test_main_propagates_cli_view_center_flags_to_window(monkeypatch) -> None:
     assert _DummyWindow.last_instance is not None
     assert _DummyWindow.last_instance._search_view_center_alt_specified is True
     assert _DummyWindow.last_instance._search_view_center_az_specified is False
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_startup_search_selects_first_match_and_holds_it_for_three_minutes(
+    monkeypatch, count: int
+) -> None:
+    from zstarview.search.models import SearchJumpTarget, SearchResolution
+
+    args = _make_args(close_on_startup_error=False)
+    args.search = "Sirius"
+    _install_common_mocks(monkeypatch, args, resolve_location_raises=False)
+    monkeypatch.setattr(viewer, "cleanup_place_launch_metadata", lambda: None)
+    monkeypatch.setattr(viewer, "parse_launch_time_arguments", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(viewer, "target_time_utc_from_delta", lambda _delta: None)
+    monkeypatch.setattr(viewer, "prepare_window_viewer_data", lambda *_a, **_kw: object())
+    target = SearchJumpTarget(label="Sirius", kind="star", sort_key=(0.0, "sirius"))
+    candidates = tuple(target for _ in range(count))
+    monkeypatch.setattr(
+        viewer,
+        "resolve_search_targets",
+        lambda *_a, **_kw: SearchResolution(
+            query="Sirius", candidates=candidates,
+            selected_target=target if count == 1 else None,
+        ),
+    )
+    bootstrap = viewer._StartupBootstrap(
+        args=args,
+        catalogs=SimpleNamespace(named_stars_search_all=[]),
+        view_center=(0.0, 0.0),
+        load_last_city_func=lambda: None,
+        save_last_city_func=lambda _city: None,
+        services=SimpleNamespace(),
+    )
+    results = []
+    errors = []
+    bootstrap.finished.connect(results.append)
+    bootstrap.failed.connect(errors.append)
+    bootstrap._run()
+    if count:
+        assert not errors
+        assert results[0]["startup_search_target"].marker_duration_seconds == 180.0
+    else:
+        assert not results
+        assert "No search candidates" in errors[0]
+
+
+def test_startup_place_search_selects_first_candidate(monkeypatch) -> None:
+    from zstarview.search.models import SearchJumpTarget, SearchResolution
+
+    args = _make_args(close_on_startup_error=False)
+    args.search_place = "Station"
+    args.search_place_countrycode = "jp"
+    args.search_place_lang = "ja"
+    _install_common_mocks(monkeypatch, args, resolve_location_raises=False)
+    monkeypatch.setattr(viewer, "cleanup_place_launch_metadata", lambda: None)
+    monkeypatch.setattr(viewer, "parse_launch_time_arguments", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(viewer, "target_time_utc_from_delta", lambda _delta: None)
+    monkeypatch.setattr(viewer, "prepare_window_viewer_data", lambda *_a, **_kw: object())
+    targets = tuple(SearchJumpTarget(label=name, kind="place", sort_key=(i, name))
+                    for i, name in enumerate(("First", "Second")))
+    calls = []
+    def resolve(query, **kwargs):
+        calls.append((query, kwargs))
+        return SearchResolution(query=query, candidates=targets)
+    monkeypatch.setattr(viewer, "resolve_place_search", resolve)
+    bootstrap = viewer._StartupBootstrap(
+        args=args, catalogs=SimpleNamespace(named_stars_search_all=[]),
+        view_center=(0.0, 0.0), load_last_city_func=lambda: None,
+        save_last_city_func=lambda _city: None, services=SimpleNamespace(),
+    )
+    results = []
+    bootstrap.finished.connect(results.append)
+    bootstrap._run()
+    assert calls == [("Station", {"countrycode": "jp", "language": "ja"})]
+    assert results[0]["startup_search_target"].label == "First"
+    assert results[0]["startup_search_target"].marker_duration_seconds == 180.0

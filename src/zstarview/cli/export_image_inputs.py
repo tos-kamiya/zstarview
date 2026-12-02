@@ -35,10 +35,10 @@ from ..render.molecular_cloud_overlay import is_molecular_cloud_cache_available
 from ..search.jpl import resolve_jpl_target_state_vector, search_jpl_targets
 from ..search.models import SearchJumpTarget
 from ..search.resolver import compute_search_target_altaz, resolve_search_targets
+from ..search.places import resolve_place_search
 from ..search.satellites import resolve_satellite_target_altaz, search_satellite_targets
 from ..types import ViewerData
 from .export_image_output import (
-    _clamp_view_center_altitude,
     _format_search_candidate_line,
     _format_search_failure_message,
     _search_view_center_for_target,
@@ -171,25 +171,33 @@ def _build_window_inputs_from_args(
         ),
     )
 
-    search_query = str(args.search or "").strip()
+    place_search = str(getattr(args, "search_place", None) or "").strip()
+    search_query = place_search or str(args.search or "").strip()
     search_overlay_target: SearchJumpTarget | None = None
     if search_query:
         fixed_alt = bool(args.view_center_alt_specified)
         fixed_az = bool(args.view_center_az_specified)
         target_time_utc = datetime.now(timezone.utc) + delta_t
         try:
-            resolution = resolve_search_targets(
-                search_query,
-                catalogs.named_stars_search_all,
-                satellite_search_callback=lambda query: search_satellite_targets(
-                    query,
-                    target_time_utc=target_time_utc,
-                ),
-                jpl_search_callback=lambda query: search_jpl_targets(
-                    query,
-                    target_time_utc=target_time_utc,
-                ),
-            )
+            if place_search:
+                resolution = resolve_place_search(
+                    place_search,
+                    countrycode=args.search_place_countrycode,
+                    language=args.search_place_lang or "en",
+                )
+            else:
+                resolution = resolve_search_targets(
+                    search_query,
+                    catalogs.named_stars_search_all,
+                    satellite_search_callback=lambda query: search_satellite_targets(
+                        query,
+                        target_time_utc=target_time_utc,
+                    ),
+                    jpl_search_callback=lambda query: search_jpl_targets(
+                        query,
+                        target_time_utc=target_time_utc,
+                    ),
+                )
         except Exception as exc:
             host().sys.stderr.write(f"{exc}\n")
             raise SystemExit(1) from exc
@@ -245,7 +253,7 @@ def _build_window_inputs_from_args(
             ),
         )
         if altaz is not None:
-            target_alt = _clamp_view_center_altitude(float(altaz[0]))
+            target_alt = float(altaz[0])
             target_az = float(altaz[1]) % 360.0
             viewer_data = replace(
                 viewer_data,

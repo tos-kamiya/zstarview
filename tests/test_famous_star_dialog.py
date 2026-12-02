@@ -33,3 +33,10 @@ def test_named_star_jump_dialog_includes_satellite_tab_and_correct_title() -> No
     selected_star = dialog.selected_star()
     assert selected_star is not None
     assert selected_star.name == "ISS"
+
+
+def test_named_star_view_center_option_defaults_to_off() -> None:
+    dialog = NamedStarJumpDialog({})
+    assert not dialog.keep_view_center()
+    dialog._keep_view_center.setChecked(True)
+    assert dialog.keep_view_center()

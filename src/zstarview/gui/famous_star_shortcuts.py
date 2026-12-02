@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
 
 import polars as pl
 
 from ..asterisms import ASTERISMS
-from ..location_resolver import PlaceSearchCandidate
 from ..search.models import SearchJumpTarget
+from ..search.places import build_place_search_jump_targets as build_place_search_jump_targets
 
 DEC_BAND_NORTH = "north"
 DEC_BAND_EQUATOR = "equatorial"
@@ -283,34 +282,4 @@ def build_search_jump_targets(
         )
 
     targets.sort(key=lambda t: t.sort_key)
-    return targets
-
-
-def build_place_search_jump_targets(candidates: Iterable[PlaceSearchCandidate]) -> list[SearchJumpTarget]:
-    targets: list[SearchJumpTarget] = []
-    for candidate in candidates:
-        subtitle_parts = ["Place"]
-        category = candidate.category.strip()
-        type_name = candidate.type_name.strip()
-        if category and category != "unknown":
-            subtitle_parts.append(category)
-        if type_name and type_name != "unknown":
-            subtitle_parts.append(type_name)
-        if candidate.cache_fetched_at_utc is not None:
-            retrieved = candidate.cache_fetched_at_utc.astimezone().strftime(
-                "%Y-%m-%d %H:%M:%S %Z"
-            )
-            subtitle_parts.append(f"offline cache retrieved {retrieved}")
-        targets.append(
-            SearchJumpTarget(
-                label=candidate.name,
-                kind="place",
-                sort_key=(-candidate.importance, candidate.name.casefold()),
-                subtitle=" / ".join(subtitle_parts),
-                object_key=candidate.display_name,
-                latitude_deg=candidate.latitude_deg,
-                longitude_deg=candidate.longitude_deg,
-            )
-        )
-    targets.sort(key=lambda target: target.sort_key)
     return targets

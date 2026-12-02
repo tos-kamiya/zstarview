@@ -49,6 +49,7 @@ class SkyWindowState:
     jump_highlight_altaz: ViewCenterAltAz | None = None
     jump_highlight_until_ms: float = 0.0
     persistent_search_target: SearchJumpTarget | None = None
+    persistent_search_until_ms: float = 0.0
     persistent_search_reference_time_utc: datetime | None = None
     persistent_search_next_refresh_utc: datetime | None = None
     persistent_search_last_refresh_utc: datetime | None = None

@@ -425,7 +425,7 @@ class SkyWindowStatusUpdatesMixin(SkyWindowSharedState):
 
     def _jpl_small_body_status_line(self) -> str:
         target = self.state.persistent_search_target
-        if target is None:
+        if target is None or target.kind not in {"jpl_small_body", "jpl_body"}:
             return ""
         label = str(target.label).strip()
         if not label:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QListWidget,
@@ -50,11 +51,16 @@ class NamedStarJumpDialog(QDialog):
                 item.setData(Qt.ItemDataRole.UserRole, star)
 
         layout.addWidget(self._tabs)
+        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
+        layout.addWidget(self._keep_view_center)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=self)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def keep_view_center(self) -> bool:
+        return self._keep_view_center.isChecked()
 
     def selected_star(self) -> NamedStarShortcut | None:
         widget = self._tabs.currentWidget()

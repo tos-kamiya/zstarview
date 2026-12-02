@@ -95,22 +95,8 @@ class NamedStarSearchDialog(QDialog):
         self._status.setVisible(False)
         outer.addWidget(self._status)
 
-        keep_row = QHBoxLayout()
-        self._jpl_keep_marker = QCheckBox("Keep marker", self)
-        keep_row.addWidget(self._jpl_keep_marker)
-        keep_row.addStretch(1)
-        outer.addLayout(keep_row)
-
-        cli_keep_row = QHBoxLayout()
-        self._cli_view_center_keep = QCheckBox("Keep CLI-specified Alt/Az", self)
-        cli_view_center_enabled = (
-            self._cli_view_center_alt_specified or self._cli_view_center_az_specified
-        )
-        self._cli_view_center_keep.setEnabled(cli_view_center_enabled)
-        self._cli_view_center_keep.setChecked(cli_view_center_enabled)
-        cli_keep_row.addWidget(self._cli_view_center_keep)
-        cli_keep_row.addStretch(1)
-        outer.addLayout(cli_keep_row)
+        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
+        outer.addWidget(self._keep_view_center)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -136,8 +122,9 @@ class NamedStarSearchDialog(QDialog):
             return None
         return replace(
             target,
-            persistent_keep_marker=self._jpl_keep_marker.isChecked(),
-            preserve_cli_view_center=self._cli_view_center_keep.isChecked(),
+            keep_view_center=self._keep_view_center.isChecked(),
+            marker_duration_seconds=180.0,
+            preserve_cli_view_center=False,
         )
 
     def accept(self) -> None:

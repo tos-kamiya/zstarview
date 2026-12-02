@@ -37,8 +37,8 @@ def test_place_search_dialog_disables_cli_view_center_checkbox_without_cli_axes(
         cli_view_center_az_specified=False,
     )
 
-    assert dialog._cli_view_center_keep.isEnabled() is False
-    assert dialog._cli_view_center_keep.isChecked() is False
+    assert dialog._keep_view_center.isEnabled() is True
+    assert dialog._keep_view_center.isChecked() is False
 
 
 def test_place_search_dialog_enables_cli_view_center_checkbox_with_cli_axes() -> None:
@@ -48,8 +48,8 @@ def test_place_search_dialog_enables_cli_view_center_checkbox_with_cli_axes() ->
         cli_view_center_az_specified=False,
     )
 
-    assert dialog._cli_view_center_keep.isEnabled() is True
-    assert dialog._cli_view_center_keep.isChecked() is True
+    assert dialog._keep_view_center.isEnabled() is True
+    assert dialog._keep_view_center.isChecked() is False
 
 
 def test_place_search_dialog_selected_target_carries_cli_view_center_choice() -> None:
@@ -58,7 +58,7 @@ def test_place_search_dialog_selected_target_carries_cli_view_center_choice() ->
         cli_view_center_alt_specified=True,
         cli_view_center_az_specified=False,
     )
-    dialog._cli_view_center_keep.setChecked(False)
+    dialog._keep_view_center.setChecked(True)
     dialog._place_targets = [
         SearchJumpTarget(
             label="Tokyo Station",
@@ -75,6 +75,8 @@ def test_place_search_dialog_selected_target_carries_cli_view_center_choice() ->
 
     assert target is not None
     assert target.preserve_cli_view_center is False
+    assert target.keep_view_center is True
+    assert target.marker_duration_seconds == 180.0
 
 
 def test_place_search_dialog_passes_query_countrycode_and_language_to_callback(monkeypatch) -> None:
@@ -141,8 +143,8 @@ def test_named_star_search_dialog_disables_cli_view_center_checkbox_without_cli_
         jpl_search_callback=lambda _query: [],
     )
 
-    assert dialog._cli_view_center_keep.isEnabled() is False
-    assert dialog._cli_view_center_keep.isChecked() is False
+    assert dialog._keep_view_center.isEnabled() is True
+    assert dialog._keep_view_center.isChecked() is False
 
 
 def test_named_star_search_dialog_enables_cli_view_center_checkbox_with_cli_axes() -> None:
@@ -160,8 +162,8 @@ def test_named_star_search_dialog_enables_cli_view_center_checkbox_with_cli_axes
         jpl_search_callback=lambda _query: [],
     )
 
-    assert dialog._cli_view_center_keep.isEnabled() is True
-    assert dialog._cli_view_center_keep.isChecked() is True
+    assert dialog._keep_view_center.isEnabled() is True
+    assert dialog._keep_view_center.isChecked() is False
 
 
 def test_named_star_search_dialog_selected_target_carries_cli_view_center_choice() -> None:
@@ -178,13 +180,15 @@ def test_named_star_search_dialog_selected_target_carries_cli_view_center_choice
         cli_view_center_az_specified=False,
         jpl_search_callback=lambda _query: [],
     )
-    dialog._cli_view_center_keep.setChecked(False)
+    dialog._keep_view_center.setChecked(True)
     dialog._search.setText("siri")
 
     target = dialog.selected_target()
 
     assert target is not None
     assert target.preserve_cli_view_center is False
+    assert target.keep_view_center is True
+    assert target.marker_duration_seconds == 180.0
 
 
 def test_named_star_search_dialog_falls_back_to_jpl_when_local_empty() -> None:
@@ -239,7 +243,6 @@ def test_named_star_search_dialog_applies_keep_marker_to_jpl_result() -> None:
         ],
         jpl_search_callback=lambda _query: [],
     )
-    dialog._jpl_keep_marker.setChecked(True)
     item = dialog._list.item(0)
     assert item is not None
     dialog._list.setCurrentItem(item)
@@ -247,7 +250,6 @@ def test_named_star_search_dialog_applies_keep_marker_to_jpl_result() -> None:
     target = dialog.selected_target()
 
     assert target is not None
-    assert target.persistent_keep_marker is True
     assert target.preserve_cli_view_center is False
 
 
@@ -278,7 +280,6 @@ def test_named_star_search_dialog_empty_query_clears_persistent_marker() -> None
         ],
         jpl_search_callback=lambda _query: [],
     )
-    dialog._jpl_keep_marker.setChecked(True)
     dialog._search.setText("")
 
     dialog.accept()

@@ -1199,3 +1199,77 @@ def test_main_parallelizes_independent_export_layers(monkeypatch) -> None:
     main_thread.join(timeout=2.0)
     assert not main_thread.is_alive()
     assert night_light_kwargs["observer_elevation_m"] == pytest.approx(43.7)
+
+
+def test_export_place_search_lists_all_candidates(monkeypatch, capsys) -> None:
+    from zstarview.cli import export_image_inputs
+    from zstarview.search.models import SearchJumpTarget, SearchResolution
+
+    _patch_common(monkeypatch, delta_t=timedelta(0))
+    args = _Args()
+    args.search_place = "Station"
+    args.search_place_countrycode = "jp"
+    args.search_place_lang = "ja"
+    args.list = True
+    targets = tuple(SearchJumpTarget(label=name, kind="place", sort_key=(i, name), object_key=name)
+                    for i, name in enumerate(("First", "Second")))
+    calls = []
+    def resolve(query, **kwargs):
+        calls.append((query, kwargs))
+        return SearchResolution(query=query, candidates=targets)
+    monkeypatch.setattr(export_image_inputs, "resolve_place_search", resolve)
+    with pytest.raises(SystemExit) as exc:
+        mod._build_window_inputs_from_args(args)
+    assert exc.value.code == 0
+    assert calls == [("Station", {"countrycode": "jp", "language": "ja"})]
+    assert "label=First" in capsys.readouterr().out
+
+
+def test_export_place_search_rejects_ambiguous_result(monkeypatch, capsys) -> None:
+    from zstarview.cli import export_image_inputs
+    from zstarview.search.models import SearchJumpTarget, SearchResolution
+
+    _patch_common(monkeypatch, delta_t=timedelta(0))
+    args = _Args()
+    args.search_place = "Station"
+    args.search_place_countrycode = None
+    args.search_place_lang = None
+    targets = tuple(SearchJumpTarget(label=name, kind="place", sort_key=(i, name))
+                    for i, name in enumerate(("First", "Second")))
+    monkeypatch.setattr(export_image_inputs, "resolve_place_search", lambda query, **kwargs:
+                        SearchResolution(query=query, candidates=targets))
+    with pytest.raises(SystemExit) as exc:
+        mod._build_window_inputs_from_args(args)
+    assert exc.value.code == 1
+    assert "label=First" in capsys.readouterr().err
+
+
+def test_export_place_search_keeps_observer_and_centers_target(monkeypatch) -> None:
+    from zstarview.cli import export_image_inputs
+    from zstarview.search.models import SearchJumpTarget, SearchResolution
+    from zstarview.types import ViewerData
+
+    _patch_common(monkeypatch, delta_t=timedelta(0))
+    args = _Args()
+    args.search_place = "Station"
+    args.search_place_countrycode = None
+    args.search_place_lang = None
+    args.view_center_alt_specified = True
+    args.view_center_alt = 10.0
+    target = SearchJumpTarget(label="Station", kind="place", sort_key=(0.0, "station"),
+                              latitude_deg=36.0, longitude_deg=140.0)
+    monkeypatch.setattr(export_image_inputs, "resolve_place_search", lambda query, **kwargs:
+                        SearchResolution(query=query, candidates=(target,), selected_target=target))
+    monkeypatch.setattr(mod, "prepare_window_viewer_data", lambda *_a, **_kw: ViewerData(
+        location=(35.0, 139.0), timezone_name="UTC", city_name="Test City",
+        view_center=(10.0, 180.0), observer_height_m=1.7))
+    observed = []
+    def project(_target, **kwargs):
+        observed.append((kwargs["observer_lat"], kwargs["observer_lon"]))
+        return 12.5, 220.0
+    monkeypatch.setattr(export_image_inputs, "compute_search_target_altaz", project)
+    _, viewer, _, _, overlay, _ = mod._build_window_inputs_from_args(args)
+    assert observed == [(35.0, 139.0)]
+    assert viewer.view_center == (10.0, 220.0)
+    assert overlay.label == "Station"
+    assert (overlay.alt_deg, overlay.az_deg) == (12.5, 220.0)

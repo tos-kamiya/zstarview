@@ -111,6 +111,11 @@ class SkyWindowUpdatesMixin(
             self.state.jump_highlight_altaz = None
             self.state.jump_highlight_until_ms = 0.0
             self.request_client_update()
+        if (
+            self.state.persistent_search_until_ms > 0.0
+            and now_ms >= self.state.persistent_search_until_ms
+        ):
+            self._clear_search_results()
         if self._viewport_interaction_active():
             return
         display_active = not self.state.display_updates_paused

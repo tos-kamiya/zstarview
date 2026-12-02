@@ -425,15 +425,18 @@ def add_search_arguments(
 ) -> None:
     """Add object-search arguments."""
     parser.add_argument(
-        "--search",
+        "--search", "--search-object",
         type=str,
         default=None,
         metavar="QUERY",
         help=(
-            "Search stars, asterisms, places, and JPL bodies at startup. "
+            "Search stars, asterisms, satellites, and JPL bodies at startup. "
             "Bare queries search label and id; label= and id= limit the search."
         ),
     )
+    parser.add_argument("--search-place", metavar="QUERY", help="Search for a place to view from the observing location.")
+    parser.add_argument("--search-place-countrycode", metavar="CODE", help="Restrict --search-place to an ISO country code.")
+    parser.add_argument("--search-place-lang", metavar="LANG", default=None, help="Language for --search-place (default: en).")
     parser.add_argument(
         "--list",
         action="store_true",
@@ -443,11 +446,7 @@ def add_search_arguments(
             else argparse.SUPPRESS
         ),
     )
-    parser.add_argument(
-        "--search-keep-marker",
-        action="store_true",
-        help=("Keep the selected search target as a persistent marker and label."),
-    )
+
 
 
 def add_geo_satellite_argument(parser: argparse._ActionsContainer) -> None:
@@ -1814,11 +1813,23 @@ def _validate_main_search_arguments(
     allow_list: bool = False,
 ) -> None:
     if argv is not None:
-        search_option_count = sum(
-            1 for token in argv if token == "--search" or token.startswith("--search=")
-        )
-        if search_option_count > 1:
-            parser.error("--search may be specified only once")
+        options = ("--search", "--search-object", "--search-place")
+        count = sum(1 for token in argv if any(
+            token == option or token.startswith(option + "=") for option in options
+        ))
+        if count > 1:
+            parser.error("only one search option may be specified")
+    for name in ("search", "search_place", "search_place_countrycode", "search_place_lang"):
+        value = getattr(args, name, None)
+        if value is not None:
+            value = value.strip()
+            if not value:
+                parser.error(f"--{name.replace('_', '-')} must not be empty")
+            setattr(args, name, value)
+    if args.search_place is None and (args.search_place_countrycode or args.search_place_lang):
+        parser.error("--search-place-countrycode and --search-place-lang require --search-place")
+    if args.search_place_countrycode:
+        args.search_place_countrycode = args.search_place_countrycode.lower()
     if not allow_list and getattr(args, "list", False):
         parser.error("--list is only supported by zstarview-export-image")
 
@@ -1883,8 +1894,8 @@ def parse_export_image_args(argv: Sequence[str] | None = None) -> argparse.Names
         raw_argv, "-A", "--view-center-alt"
     )
     args.view_center_az_specified = _argv_has_option(raw_argv, "-Z", "--view-center-az")
-    if args.list and not getattr(args, "search", None):
-        parser.error("--list requires --search")
+    if args.list and not (args.search or args.search_place):
+        parser.error("--list requires a search option")
     if not args.output and not args.sixel and not args.list:
         parser.error("either --output or --sixel is required")
     if args.output == "-" and args.sixel:

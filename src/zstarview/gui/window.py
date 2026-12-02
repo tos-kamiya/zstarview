@@ -71,8 +71,6 @@ from ..paths import (
     CACHE_PATH,
     EARTH_GUIDE_DEFAULT_OPACITY,
     NIGHT_LIGHT_DEFAULT_OPACITY,
-    OBSERVER_MAX_ALT_DEG,
-    OBSERVER_MIN_ALT_DEG,
     OVERTURE_DERIVED_ROOT_DIR,
     PLATEAU_DERIVED_ROOT_DIR,
     ROAD_LIGHT_DEFAULT_OPACITY,
@@ -102,6 +100,7 @@ from ..satellites import (
     load_satellite_cache,
     satellite_cache_scope_key,
 )
+from ..search.view_center import search_view_center_for_target
 from ..search.jpl import (
     project_jpl_target_altaz_from_state_vector,
     resolve_jpl_target_state_vector,
@@ -1697,7 +1696,7 @@ class SkyWindowCoreMixin(
         star = dialog.selected_star()
         if star is None:
             return
-        self._jump_to_named_star(star)
+        self._jump_to_named_star(star, keep_view_center=dialog.keep_view_center())
 
     def _open_named_star_search_dialog(self) -> None:
         dialog = NamedStarSearchDialog(
@@ -1712,7 +1711,7 @@ class SkyWindowCoreMixin(
         if dialog.exec() == 0:
             return
         if dialog.should_clear_persistent_marker():
-            self._clear_persistent_search()
+            self._clear_search_results()
             return
         target = dialog.selected_target()
         if target is None:
@@ -1822,8 +1821,16 @@ class SkyWindowCoreMixin(
             return None
         return target
 
+    def _clear_search_results(self) -> None:
+        self._clear_persistent_search()
+        self.state.jump_highlight_name = None
+        self.state.jump_highlight_altaz = None
+        self.state.jump_highlight_until_ms = 0.0
+        self.request_client_update()
+
     def _clear_persistent_search(self) -> None:
         self.state.persistent_search_target = None
+        self.state.persistent_search_until_ms = 0.0
         self.state.persistent_search_reference_time_utc = None
         self.state.persistent_search_next_refresh_utc = None
         self.state.persistent_search_last_refresh_utc = None
@@ -2075,12 +2082,15 @@ class SkyWindowCoreMixin(
         if preserve_cli_view_center is False:
             fixed_alt = False
             fixed_az = False
-        new_alt = (
-            float(base_alt)
-            if fixed_alt
-            else max(OBSERVER_MIN_ALT_DEG, min(OBSERVER_MAX_ALT_DEG, target_alt))
+        new_alt, new_az = search_view_center_for_target(
+            base_view_center=(base_alt, base_az),
+            target_alt_deg=target_alt,
+            target_az_deg=target_az,
+            fixed_alt=fixed_alt,
+            fixed_az=fixed_az,
         )
-        new_az = float(base_az) % 360.0 if fixed_az else target_az
+        if target.keep_view_center:
+            new_alt, new_az = self.viewer_data.view_center
         if not bool(self.state.viewport_interaction_mode):
             self._begin_viewport_interaction_mode(start_idle_timer=False)
         self.viewer_data = _replace_viewer_data(
@@ -2094,37 +2104,39 @@ class SkyWindowCoreMixin(
         self.state.jump_highlight_name = target.label
         self.state.jump_highlight_altaz = (target_alt, target_az)
         self.state.jump_highlight_until_ms = (time.monotonic() * 1000.0) + 3000.0
-        if bool(target.persistent_keep_marker):
-            reference_time_utc = target.target_time_utc or current_time
-            updated_target = _replace_search_jump_target(
-                state_vector_target,
-                alt_deg=target_alt,
-                az_deg=target_az,
-                persistent_keep_marker=True,
-                horizons_epoch_utc=state_vector_target.horizons_epoch_utc,
-                horizons_position_km=state_vector_target.horizons_position_km,
-                horizons_velocity_km_s=state_vector_target.horizons_velocity_km_s,
+        reference_time_utc = target.target_time_utc or current_time
+        updated_target = _replace_search_jump_target(
+            state_vector_target,
+            alt_deg=target_alt,
+            az_deg=target_az,
+            persistent_keep_marker=True,
+            horizons_epoch_utc=state_vector_target.horizons_epoch_utc,
+            horizons_position_km=state_vector_target.horizons_position_km,
+            horizons_velocity_km_s=state_vector_target.horizons_velocity_km_s,
+        )
+        self._log_persistent_search_target_update(
+            action="set",
+            target=updated_target,
+            target_time_utc=reference_time_utc,
+            alt_deg=target_alt,
+            az_deg=target_az,
+        )
+        self.state.persistent_search_target = updated_target
+        self.state.persistent_search_until_ms = (
+            time.monotonic() * 1000.0 + target.marker_duration_seconds * 1000.0
+            if target.marker_duration_seconds is not None
+            else 0.0
+        )
+        self.state.persistent_search_reference_time_utc = reference_time_utc
+        self.state.persistent_search_last_error = None
+        self.state.persistent_search_last_refresh_utc = target.target_time_utc
+        if target.kind in {"jpl_small_body", "jpl_body"}:
+            self.state.persistent_search_next_refresh_utc = (
+                reference_time_utc + timedelta(hours=1)
             )
-            self._log_persistent_search_target_update(
-                action="set",
-                target=updated_target,
-                target_time_utc=reference_time_utc,
-                alt_deg=target_alt,
-                az_deg=target_az,
-            )
-            self.state.persistent_search_target = updated_target
-            self.state.persistent_search_reference_time_utc = reference_time_utc
-            self.state.persistent_search_last_error = None
-            self.state.persistent_search_last_refresh_utc = target.target_time_utc
-            if target.kind in {"jpl_small_body", "jpl_body"}:
-                self.state.persistent_search_next_refresh_utc = (
-                    reference_time_utc + timedelta(hours=1)
-                )
-                self._schedule_persistent_search_refresh()
-            else:
-                self.state.persistent_search_next_refresh_utc = None
+            self._schedule_persistent_search_refresh()
         else:
-            self._clear_persistent_search()
+            self.state.persistent_search_next_refresh_utc = None
         QTimer.singleShot(0, self._finalize_view_direction_change)
 
     def _search_place_jump_targets(
@@ -2138,10 +2150,13 @@ class SkyWindowCoreMixin(
         )
         return build_place_search_jump_targets(candidates)
 
-    def _jump_to_named_star(self, star: NamedStarShortcut) -> None:
+    def _jump_to_named_star(self, star: NamedStarShortcut, *, keep_view_center: bool = False) -> None:
         self._jump_to_search_target(
             SearchJumpTarget(
                 label=star.name,
+                keep_view_center=keep_view_center,
+                marker_duration_seconds=180.0,
+                preserve_cli_view_center=False,
                 ra_hours=star.ra_hours,
                 dec_deg=star.dec_deg,
                 kind=star.kind,

@@ -112,6 +112,13 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             triggered=self._open_place_search_dialog,
         )
 
+        self.search_menu.addSeparator()
+        self._add_menu_action(
+            self.search_menu,
+            "Clear Search Result",
+            triggered=self._clear_search_results,
+        )
+
         self.display_menu.addSeparator()
         vmag_limit_action = self._add_menu_action(
             self.display_menu,

@@ -25,13 +25,14 @@ class SearchJumpTarget:
     jpl_group: str = ""
     persistent_keep_marker: bool = False
     preserve_cli_view_center: bool | None = None
+    keep_view_center: bool = False
+    marker_duration_seconds: float | None = None
 
 
 @dataclass(frozen=True)
 class SearchRequest:
     query: str
     list_only: bool = False
-    keep_marker: bool = False
 
 
 @dataclass(frozen=True)
