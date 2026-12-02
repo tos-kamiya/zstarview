@@ -2,6 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
+from typing import Literal
+
+
+class SearchViewCenterMode(Enum):
+    """How a jump to a search result chooses the view center."""
+
+    TARGET = "target"
+    """Point the view at the target."""
+    CLI_AXES = "cli_axes"
+    """Keep the axes given with -A/-Z and point the others at the target."""
+    CURRENT = "current"
+    """Keep the current view center."""
 
 
 @dataclass(frozen=True)
@@ -23,16 +36,17 @@ class SearchJumpTarget:
     horizons_velocity_km_s: tuple[float, float, float] | None = None
     target_time_utc: datetime | None = None
     jpl_group: str = ""
-    persistent_keep_marker: bool = False
-    preserve_cli_view_center: bool | None = None
-    keep_view_center: bool = False
-    marker_duration_seconds: float | None = None
+    view_center_mode: SearchViewCenterMode = SearchViewCenterMode.TARGET
 
 
 @dataclass(frozen=True)
 class SearchRequest:
+    """A search given on the command line or in the startup profile."""
+
     query: str
-    list_only: bool = False
+    kind: Literal["object", "place"] = "object"
+    countrycode: str | None = None
+    language: str = "en"
 
 
 @dataclass(frozen=True)

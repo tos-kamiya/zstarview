@@ -62,9 +62,6 @@ from ..geosatellite.pipeline import is_within_europe_band
 from ..location_resolver import (
     project_place_targets_to_altaz as _project_place_targets_to_altaz,
 )
-from ..location_resolver import (
-    search_place_candidates,
-)
 from ..overlay_time import overlay_availability_for_delta, target_time_utc_from_delta
 from ..paths import (
     APP_ICON_FILE,
@@ -100,15 +97,24 @@ from ..satellites import (
     load_satellite_cache,
     satellite_cache_scope_key,
 )
-from ..search.view_center import search_view_center_for_target
+from ..search.constants import SEARCH_MARKER_DURATION_SECONDS
 from ..search.jpl import (
     project_jpl_target_altaz_from_state_vector,
     resolve_jpl_target_state_vector,
     search_jpl_targets,
 )
-from ..search.models import SearchJumpTarget
+from ..search.models import SearchJumpTarget, SearchViewCenterMode
+from ..search.places import search_place_jump_targets
 from ..search.satellites import search_satellite_targets
+from ..search.view_center import search_view_center_for_target
 from ..simplified_view import resolve_simplified_view_mode
+from ..types import ViewerData
+from .aircraft_controller import AircraftController
+from .aircraft_state import AircraftState
+from .application_services import ApplicationServices
+from .cloud_controller import CloudController
+from .cloud_state import CloudImageState
+from .composite import SkyCompositorCache
 from .display_mode import (
     DISPLAY_MODE_INVERTED_CITY,
     DISPLAY_MODE_LANDSCAPE,
@@ -120,30 +126,25 @@ from .display_mode import (
     next_display_mode,
     previous_display_mode,
 )
-from ..types import ViewerData
-from .aircraft_controller import AircraftController
-from .aircraft_state import AircraftState
-from .meteor_controller import MeteorController
-from .meteor_state import MeteorState
-from .application_services import ApplicationServices
-from .cloud_controller import CloudController
-from .cloud_state import CloudImageState
-from .composite import SkyCompositorCache
 from .draggable_window import DraggableWindow
 from .famous_star_dialog import NamedStarJumpDialog
 from .famous_star_search_dialog import NamedStarSearchDialog
 from .famous_star_shortcuts import (
     NamedStarShortcut,
-    build_place_search_jump_targets,
 )
 from .geosatellite_controller import GeoSatelliteController
 from .geosatellite_state import GeoSatelliteState
+from .license_dialog import LicenseDialog
+from .meteor_controller import MeteorController
+from .meteor_state import MeteorState
+from .moon_hover_controller import MoonHoverController
 from .place_search_dialog import PlaceSearchDialog
 from .precipitation_controller import PrecipitationController
 from .road_night_lights_controller import RoadNightLightsController
 from .satellite_controller import SatelliteController
 from .satellite_state import SatelliteState
 from .sky_worker import SkyDataWorker
+from .solar_hover_controller import SolarHoverController
 from .terrain_controller import TerrainHorizonController
 from .terrain_state import TerrainHorizonState
 from .tropical_cyclone_controller import TropicalCycloneController
@@ -157,9 +158,10 @@ from .window_actions import (
     OPEN_METEO_TERMS_URL,
     SkyWindowActionsMixin,
 )
-from .license_dialog import LicenseDialog
-from .moon_hover_controller import MoonHoverController
-from .solar_hover_controller import SolarHoverController
+from .window_display_settings import (
+    DISPLAY_SETTING_NAMES,
+    SkyWindowDisplaySettings,
+)
 from .window_input import HOVER_REPAINT_INTERVAL_MS, SkyWindowInputMixin
 from .window_inputs import (
     PreparedWindowCatalogs,
@@ -168,10 +170,6 @@ from .window_inputs import (
 )
 from .window_render import SkyWindowRenderMixin
 from .window_state import SkyWindowState
-from .window_display_settings import (
-    DISPLAY_SETTING_NAMES,
-    SkyWindowDisplaySettings,
-)
 from .window_updates import SkyWindowUpdatesMixin
 from .window_widgets import (
     FramelessWindowFrame,
@@ -1686,15 +1684,13 @@ class SkyWindowCoreMixin(
         star = dialog.selected_star()
         if star is None:
             return
-        self._jump_to_named_star(star, keep_view_center=dialog.keep_view_center())
+        self._jump_to_named_star(star, view_center_mode=dialog.view_center_mode())
 
     def _open_named_star_search_dialog(self) -> None:
         dialog = NamedStarSearchDialog(
             self._named_stars_search_all,
             self,
             services=self._services,
-            cli_view_center_alt_specified=bool(self._search_view_center_alt_specified),
-            cli_view_center_az_specified=bool(self._search_view_center_az_specified),
             satellite_search_callback=self._search_satellite_targets,
             jpl_search_callback=self._search_jpl_targets,
         )
@@ -1709,13 +1705,7 @@ class SkyWindowCoreMixin(
         self._jump_to_search_target(target)
 
     def _open_place_search_dialog(self) -> None:
-        dialog = PlaceSearchDialog(
-            self._search_place_jump_targets,
-            self,
-            services=self._services,
-            cli_view_center_alt_specified=bool(self._search_view_center_alt_specified),
-            cli_view_center_az_specified=bool(self._search_view_center_az_specified),
-        )
+        dialog = PlaceSearchDialog(search_place_jump_targets, self, services=self._services)
         if dialog.exec() == 0:
             return
         target = dialog.selected_target()
@@ -1889,48 +1879,18 @@ class SkyWindowCoreMixin(
             )
             target_alt = float(target_alt)
             target_az = float(target_az) % 360.0
-        # When jumping to a target, keep the jump highlight altitude as-reported
-        # (may be negative), but clamp the actual view center to the horizon (0°)
-        # so the view doesn't go below the horizon automatically.
-        base_alt, base_az = tuple(self._search_view_center_base)
-        preserve_cli_view_center = target.preserve_cli_view_center
-        fixed_alt = bool(self._search_view_center_alt_specified)
-        fixed_az = bool(self._search_view_center_az_specified)
-        if preserve_cli_view_center is False:
-            fixed_alt = False
-            fixed_az = False
-        new_alt, new_az = search_view_center_for_target(
-            base_view_center=(base_alt, base_az),
-            target_alt_deg=target_alt,
-            target_az_deg=target_az,
-            fixed_alt=fixed_alt,
-            fixed_az=fixed_az,
-        )
-        if target.keep_view_center:
-            new_alt, new_az = self.viewer_data.view_center
-        if not bool(self.state.viewport_interaction_mode):
-            self._begin_viewport_interaction_mode(start_idle_timer=False)
-        self.viewer_data = _replace_viewer_data(
-            self.viewer_data, view_center=(new_alt, new_az)
-        )
-        self.state.render_view_center = (new_alt, new_az)
-        self._sync_view_altitude_actions()
-        self._update_viewport_interaction_stars()
-        self.request_client_update()
+        if target.view_center_mode is not SearchViewCenterMode.CURRENT:
+            self._move_view_center_toward_search_target(target, target_alt, target_az)
 
+        now_ms = time.monotonic() * 1000.0
         self.state.jump_highlight_name = target.label
         self.state.jump_highlight_altaz = (target_alt, target_az)
-        self.state.jump_highlight_until_ms = (time.monotonic() * 1000.0) + 3000.0
+        self.state.jump_highlight_until_ms = now_ms + 3000.0
         self.state.persistent_search_target = _replace_search_jump_target(
-            state_vector_target,
-            alt_deg=target_alt,
-            az_deg=target_az,
-            persistent_keep_marker=True,
+            state_vector_target, alt_deg=target_alt, az_deg=target_az
         )
         self.state.persistent_search_until_ms = (
-            time.monotonic() * 1000.0 + target.marker_duration_seconds * 1000.0
-            if target.marker_duration_seconds is not None
-            else 0.0
+            now_ms + SEARCH_MARKER_DURATION_SECONDS * 1000.0
         )
         logger.info(
             "Search target set: label=%s kind=%s alt=%.1f az=%.1f",
@@ -1939,26 +1899,42 @@ class SkyWindowCoreMixin(
             target_alt,
             target_az,
         )
+        self.request_client_update()
+
+    def _move_view_center_toward_search_target(
+        self, target: SearchJumpTarget, target_alt: float, target_az: float
+    ) -> None:
+        # The highlight keeps the reported altitude (may be negative); only the
+        # view center is clamped.
+        cli_axes = target.view_center_mode is SearchViewCenterMode.CLI_AXES
+        base_alt, base_az = self._search_view_center_base
+        new_alt, new_az = search_view_center_for_target(
+            base_view_center=(base_alt, base_az),
+            target_alt_deg=target_alt,
+            target_az_deg=target_az,
+            fixed_alt=cli_axes and bool(self._search_view_center_alt_specified),
+            fixed_az=cli_axes and bool(self._search_view_center_az_specified),
+        )
+        if not bool(self.state.viewport_interaction_mode):
+            self._begin_viewport_interaction_mode(start_idle_timer=False)
+        self.viewer_data = _replace_viewer_data(
+            self.viewer_data, view_center=(new_alt, new_az)
+        )
+        self.state.render_view_center = (new_alt, new_az)
+        self._sync_view_altitude_actions()
+        self._update_viewport_interaction_stars()
         QTimer.singleShot(0, self._finalize_view_direction_change)
 
-    def _search_place_jump_targets(
+    def _jump_to_named_star(
         self,
-        query: str,
-        countrycode: str | None = None,
-        language: str = "en",
-    ) -> list[SearchJumpTarget]:
-        candidates = search_place_candidates(
-            query, countrycode=countrycode, language=language
-        )
-        return build_place_search_jump_targets(candidates)
-
-    def _jump_to_named_star(self, star: NamedStarShortcut, *, keep_view_center: bool = False) -> None:
+        star: NamedStarShortcut,
+        *,
+        view_center_mode: SearchViewCenterMode = SearchViewCenterMode.TARGET,
+    ) -> None:
         self._jump_to_search_target(
             SearchJumpTarget(
                 label=star.name,
-                keep_view_center=keep_view_center,
-                marker_duration_seconds=180.0,
-                preserve_cli_view_center=False,
+                view_center_mode=view_center_mode,
                 ra_hours=star.ra_hours,
                 dec_deg=star.dec_deg,
                 kind=star.kind,

@@ -222,10 +222,8 @@ from .export_image_layers import (
 )
 from .export_image_output import (
     _build_export_image_metadata_payload,
-    _clamp_view_center_altitude,
     _encode_image_as_png_bytes,
     _format_search_candidate_line,
-    _format_search_failure_message,
     _format_search_target_line,
     _require_img2sixel_binary,
     _require_sixel_terminal_support,
@@ -233,7 +231,6 @@ from .export_image_output import (
     _resolved_location_source,
     _response_indicates_sixel_support,
     _search_target_metadata,
-    _search_view_center_for_target,
     _write_export_overlay_summary_to_stderr,
     _write_png_to_path,
     _write_png_to_stdout,

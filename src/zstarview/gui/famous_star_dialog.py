@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QListWidget,
@@ -13,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..search.models import SearchViewCenterMode
 from .famous_star_shortcuts import (
     DEC_BAND_EQUATOR,
     DEC_BAND_NORTH,
@@ -20,6 +20,7 @@ from .famous_star_shortcuts import (
     SATELLITE_JUMP_SHORTCUTS,
     NamedStarShortcut,
 )
+from .keep_view_center_checkbox import KeepViewCenterCheckBox
 
 
 class NamedStarJumpDialog(QDialog):
@@ -51,7 +52,7 @@ class NamedStarJumpDialog(QDialog):
                 item.setData(Qt.ItemDataRole.UserRole, star)
 
         layout.addWidget(self._tabs)
-        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
+        self._keep_view_center = KeepViewCenterCheckBox(self)
         layout.addWidget(self._keep_view_center)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=self)
@@ -59,8 +60,8 @@ class NamedStarJumpDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def keep_view_center(self) -> bool:
-        return self._keep_view_center.isChecked()
+    def view_center_mode(self) -> SearchViewCenterMode:
+        return self._keep_view_center.view_center_mode()
 
     def selected_star(self) -> NamedStarShortcut | None:
         widget = self._tabs.currentWidget()

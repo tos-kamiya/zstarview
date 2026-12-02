@@ -2242,6 +2242,9 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
     )
     dummy.request_sky_data_update = lambda: sync_calls.append("request")
     dummy.update = lambda: sync_calls.append("update")
+    dummy._move_view_center_toward_search_target = lambda *args: (
+        SkyWindow._move_view_center_toward_search_target(dummy, *args)
+    )
     dummy._search_view_center_base = (20.0, 30.0)
     dummy._search_view_center_alt_specified = False
     dummy._search_view_center_az_specified = False
@@ -2261,16 +2264,17 @@ def test_jump_to_search_target_keeps_negative_target_alt_for_highlight(
     assert dummy.state.jump_highlight_altaz == (-12.5, 210.0)
     assert dummy.state.jump_highlight_until_ms > 0.0
     assert dummy.state.persistent_search_target.alt_deg == -12.5
+    # singleShot runs immediately here; in the app the finalize call is deferred.
     assert sync_calls == [
         "begin-viewport",
         "sync",
         "update-stars",
-        "request-client",
         "request",
+        "request-client",
     ]
 
 
-def test_jump_to_search_target_can_keep_marker_for_local_star(
+def test_jump_to_search_target_sets_marker_for_local_star(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
@@ -2320,6 +2324,9 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
         SkyWindow._finalize_view_direction_change(dummy)
     )
     dummy.request_sky_data_update = lambda: sync_calls.append("request")
+    dummy._move_view_center_toward_search_target = lambda *args: (
+        SkyWindow._move_view_center_toward_search_target(dummy, *args)
+    )
     dummy._search_view_center_base = (20.0, 30.0)
     dummy._search_view_center_alt_specified = False
     dummy._search_view_center_az_specified = False
@@ -2331,7 +2338,6 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
         sort_key=(0.0, "sirius"),
         ra_hours=6.75,
         dec_deg=-16.7,
-        persistent_keep_marker=True,
     )
     SkyWindow._jump_to_search_target(dummy, target)
 
@@ -2342,13 +2348,13 @@ def test_jump_to_search_target_can_keep_marker_for_local_star(
     assert dummy.state.jump_highlight_until_ms > 0.0
     assert dummy.state.persistent_search_target is not None
     assert dummy.state.persistent_search_target.label == "Sirius"
-    assert dummy.state.persistent_search_target.persistent_keep_marker is True
+    assert dummy.state.persistent_search_until_ms > 0.0
     assert sync_calls == [
         "begin-viewport",
         "sync",
         "update-stars",
-        "request-client",
         "request",
+        "request-client",
     ]
 
 

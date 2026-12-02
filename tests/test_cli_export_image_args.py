@@ -1,17 +1,17 @@
 from __future__ import annotations
 
+import argparse
+
 import pytest
 from PySide6.QtGui import QFont
 
 import zstarview.cli.export_image as mod
 from zstarview.__about__ import __version__
-from zstarview.cli.args import parse_export_image_args
-from zstarview.cli.export_image import (
-    _clamp_view_center_altitude,
-    _format_search_failure_message,
-    _search_view_center_for_target,
-)
+from zstarview.cli.args import parse_export_image_args, search_request_from_args
 from zstarview.paths import OBSERVER_MAX_ALT_DEG, OBSERVER_MIN_ALT_DEG
+from zstarview.search.models import SearchJumpTarget, SearchRequest, SearchResolution
+from zstarview.search.resolver import format_search_failure_message
+from zstarview.search.view_center import search_view_center_for_target
 
 
 def test_parse_export_image_args_accepts_shared_and_export_specific_options() -> None:
@@ -187,21 +187,38 @@ def test_parse_export_image_args_rejects_multiple_search_options() -> None:
 
 
 def test_format_search_failure_message_reports_no_results() -> None:
-    assert _format_search_failure_message("Jupyter", 0) == "No search candidates found for 'Jupyter'"
+    resolution = SearchResolution(query="Jupyter", candidates=())
+    assert format_search_failure_message(resolution) == "No search candidates found for 'Jupyter'"
 
 
 def test_format_search_failure_message_reports_multiple_results() -> None:
-    assert _format_search_failure_message("Mars", 2) == "Search query 'Mars' matched 2 candidates"
+    target = SearchJumpTarget(label="Mars", kind="jpl_body", sort_key=(0.0, "mars"))
+    resolution = SearchResolution(query="Mars", candidates=(target, target))
+    assert format_search_failure_message(resolution) == "Search query 'Mars' matched 2 candidates"
 
 
-def test_clamp_view_center_altitude_matches_gui_floor() -> None:
-    assert _clamp_view_center_altitude(-50.0) == OBSERVER_MIN_ALT_DEG
-    assert _clamp_view_center_altitude(-20.0) == -20.0
-    assert _clamp_view_center_altitude(120.0) == OBSERVER_MAX_ALT_DEG
+def test_format_search_failure_message_is_ascii() -> None:
+    resolution = SearchResolution(query="\u5317\u6597", candidates=())
+    assert format_search_failure_message(resolution).isascii()
+
+
+def test_search_view_center_for_target_clamps_altitude_to_gui_range() -> None:
+    def alt_for(target_alt_deg: float) -> float:
+        return search_view_center_for_target(
+            base_view_center=(45.0, 180.0),
+            target_alt_deg=target_alt_deg,
+            target_az_deg=180.0,
+            fixed_alt=False,
+            fixed_az=False,
+        )[0]
+
+    assert alt_for(-50.0) == OBSERVER_MIN_ALT_DEG
+    assert alt_for(-20.0) == -20.0
+    assert alt_for(120.0) == OBSERVER_MAX_ALT_DEG
 
 
 def test_search_view_center_for_target_honors_fixed_axes() -> None:
-    assert _search_view_center_for_target(
+    assert search_view_center_for_target(
         base_view_center=(5.0, 180.0),
         target_alt_deg=12.5,
         target_az_deg=220.0,
@@ -209,7 +226,7 @@ def test_search_view_center_for_target_honors_fixed_axes() -> None:
         fixed_az=False,
     ) == (5.0, 220.0)
 
-    assert _search_view_center_for_target(
+    assert search_view_center_for_target(
         base_view_center=(45.0, 210.0),
         target_alt_deg=12.5,
         target_az_deg=220.0,
@@ -217,7 +234,7 @@ def test_search_view_center_for_target_honors_fixed_axes() -> None:
         fixed_az=True,
     ) == pytest.approx((12.686636324129058, 210.0))
 
-    assert _search_view_center_for_target(
+    assert search_view_center_for_target(
         base_view_center=(5.0, 210.0),
         target_alt_deg=12.5,
         target_az_deg=220.0,
@@ -262,13 +279,29 @@ def test_parse_export_image_args_rejects_print_cache_dir_with_output() -> None:
 def test_search_object_alias_and_place_options(parse) -> None:
     args = parse(["--search-object", "Sirius"])
     assert args.search == "Sirius"
+    assert search_request_from_args(args) == SearchRequest(query="Sirius")
     args = parse(["--search-place", "Tokyo Station", "--search-place-countrycode", "JP", "--search-place-lang", "ja"])
-    assert (args.search_place, args.search_place_countrycode, args.search_place_lang) == ("Tokyo Station", "jp", "ja")
+    assert search_request_from_args(args) == SearchRequest(
+        query="Tokyo Station", kind="place", countrycode="jp", language="ja"
+    )
     for argv in (["--search", "A", "--search-object", "B"],
                  ["--search-object", "A", "--search-place", "B"],
                  ["--search-place-lang", "ja"], ["--search-place", " "]):
         with pytest.raises(SystemExit):
             parse(argv)
+
+
+def test_search_request_from_args_normalizes_profile_values() -> None:
+    args = argparse.Namespace(
+        search=None,
+        search_place="  Tokyo Tower ",
+        search_place_countrycode=" JP ",
+        search_place_lang=" ",
+    )
+    assert search_request_from_args(args) == SearchRequest(
+        query="Tokyo Tower", kind="place", countrycode="jp", language="en"
+    )
+    assert search_request_from_args(argparse.Namespace(search=" ", search_place=None)) is None
 
 
 def test_export_list_accepts_place_search() -> None:

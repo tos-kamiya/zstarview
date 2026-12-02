@@ -7,7 +7,6 @@ import polars as pl
 
 from ..asterisms import ASTERISMS
 from ..search.models import SearchJumpTarget
-from ..search.places import build_place_search_jump_targets as build_place_search_jump_targets
 
 DEC_BAND_NORTH = "north"
 DEC_BAND_EQUATOR = "equatorial"

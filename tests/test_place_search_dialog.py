@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from zstarview.gui.famous_star_search_dialog import NamedStarSearchDialog
 from zstarview.gui.famous_star_shortcuts import SearchJumpTarget
 from zstarview.gui.place_search_dialog import PlaceSearchDialog
+from zstarview.search.models import SearchViewCenterMode
 
 _app = QApplication.instance() or QApplication([])
 
@@ -30,35 +31,24 @@ def test_place_search_dialog_enter_in_search_field_triggers_search() -> None:
     assert calls == ["search"]
 
 
-def test_place_search_dialog_disables_cli_view_center_checkbox_without_cli_axes() -> None:
-    dialog = PlaceSearchDialog(
-        lambda _query, _countrycode, _language: [],
-        cli_view_center_alt_specified=False,
-        cli_view_center_az_specified=False,
-    )
+def test_place_search_dialog_view_center_option_defaults_to_target() -> None:
+    dialog = PlaceSearchDialog(lambda _query, _countrycode, _language: [])
 
-    assert dialog._keep_view_center.isEnabled() is True
     assert dialog._keep_view_center.isChecked() is False
+    assert dialog._keep_view_center.isVisibleTo(dialog) is True
 
 
-def test_place_search_dialog_enables_cli_view_center_checkbox_with_cli_axes() -> None:
+def test_place_search_dialog_can_hide_view_center_option() -> None:
     dialog = PlaceSearchDialog(
         lambda _query, _countrycode, _language: [],
-        cli_view_center_alt_specified=True,
-        cli_view_center_az_specified=False,
+        show_keep_view_center_checkbox=False,
     )
 
-    assert dialog._keep_view_center.isEnabled() is True
-    assert dialog._keep_view_center.isChecked() is False
+    assert dialog._keep_view_center.isVisibleTo(dialog) is False
 
 
-def test_place_search_dialog_selected_target_carries_cli_view_center_choice() -> None:
-    dialog = PlaceSearchDialog(
-        lambda _query, _countrycode, _language: [],
-        cli_view_center_alt_specified=True,
-        cli_view_center_az_specified=False,
-    )
-    dialog._keep_view_center.setChecked(True)
+def test_place_search_dialog_selected_target_carries_view_center_mode() -> None:
+    dialog = PlaceSearchDialog(lambda _query, _countrycode, _language: [])
     dialog._place_targets = [
         SearchJumpTarget(
             label="Tokyo Station",
@@ -72,11 +62,13 @@ def test_place_search_dialog_selected_target_carries_cli_view_center_choice() ->
     dialog._rebuild_list()
 
     target = dialog.selected_target()
-
     assert target is not None
-    assert target.preserve_cli_view_center is False
-    assert target.keep_view_center is True
-    assert target.marker_duration_seconds == 180.0
+    assert target.view_center_mode is SearchViewCenterMode.TARGET
+
+    dialog._keep_view_center.setChecked(True)
+    target = dialog.selected_target()
+    assert target is not None
+    assert target.view_center_mode is SearchViewCenterMode.CURRENT
 
 
 def test_place_search_dialog_passes_query_countrycode_and_language_to_callback(monkeypatch) -> None:
@@ -128,7 +120,7 @@ def test_named_star_search_dialog_uses_local_match_before_jpl() -> None:
     assert selected_target.label == "Sirius"
 
 
-def test_named_star_search_dialog_disables_cli_view_center_checkbox_without_cli_axes() -> None:
+def test_named_star_search_dialog_selected_target_carries_view_center_mode() -> None:
     dialog = NamedStarSearchDialog(
         [
             SearchJumpTarget(
@@ -138,57 +130,18 @@ def test_named_star_search_dialog_disables_cli_view_center_checkbox_without_cli_
                 subtitle="Vmag -1.44",
             )
         ],
-        cli_view_center_alt_specified=False,
-        cli_view_center_az_specified=False,
         jpl_search_callback=lambda _query: [],
     )
-
-    assert dialog._keep_view_center.isEnabled() is True
-    assert dialog._keep_view_center.isChecked() is False
-
-
-def test_named_star_search_dialog_enables_cli_view_center_checkbox_with_cli_axes() -> None:
-    dialog = NamedStarSearchDialog(
-        [
-            SearchJumpTarget(
-                label="Sirius",
-                kind="star",
-                sort_key=(0.0, "sirius"),
-                subtitle="Vmag -1.44",
-            )
-        ],
-        cli_view_center_alt_specified=True,
-        cli_view_center_az_specified=False,
-        jpl_search_callback=lambda _query: [],
-    )
-
-    assert dialog._keep_view_center.isEnabled() is True
-    assert dialog._keep_view_center.isChecked() is False
-
-
-def test_named_star_search_dialog_selected_target_carries_cli_view_center_choice() -> None:
-    dialog = NamedStarSearchDialog(
-        [
-            SearchJumpTarget(
-                label="Sirius",
-                kind="star",
-                sort_key=(0.0, "sirius"),
-                subtitle="Vmag -1.44",
-            )
-        ],
-        cli_view_center_alt_specified=True,
-        cli_view_center_az_specified=False,
-        jpl_search_callback=lambda _query: [],
-    )
-    dialog._keep_view_center.setChecked(True)
     dialog._search.setText("siri")
 
     target = dialog.selected_target()
-
     assert target is not None
-    assert target.preserve_cli_view_center is False
-    assert target.keep_view_center is True
-    assert target.marker_duration_seconds == 180.0
+    assert target.view_center_mode is SearchViewCenterMode.TARGET
+
+    dialog._keep_view_center.setChecked(True)
+    target = dialog.selected_target()
+    assert target is not None
+    assert target.view_center_mode is SearchViewCenterMode.CURRENT
 
 
 def test_named_star_search_dialog_falls_back_to_jpl_when_local_empty() -> None:
@@ -229,28 +182,6 @@ def test_named_star_search_dialog_keeps_jpl_button_enabled_for_local_matches() -
     dialog._search.setText("siri")
 
     assert dialog._jpl_search_button.isEnabled() is True
-
-
-def test_named_star_search_dialog_applies_keep_marker_to_jpl_result() -> None:
-    dialog = NamedStarSearchDialog(
-        [
-            SearchJumpTarget(
-                label="Mars",
-                kind="jpl_body",
-                sort_key=(0.0, "mars"),
-                subtitle="major body",
-            )
-        ],
-        jpl_search_callback=lambda _query: [],
-    )
-    item = dialog._list.item(0)
-    assert item is not None
-    dialog._list.setCurrentItem(item)
-
-    target = dialog.selected_target()
-
-    assert target is not None
-    assert target.preserve_cli_view_center is False
 
 
 def test_named_star_search_dialog_blocks_solar_system_body_jpl_fallback() -> None:

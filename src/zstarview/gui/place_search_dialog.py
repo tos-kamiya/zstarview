@@ -7,7 +7,6 @@ from dataclasses import replace
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from ..search.models import SearchJumpTarget
 from .application_services import ApplicationServices
+from .keep_view_center_checkbox import KeepViewCenterCheckBox
 
 
 class PlaceSearchDialog(QDialog):
@@ -36,9 +36,7 @@ class PlaceSearchDialog(QDialog):
         initial_query: str = "",
         initial_countrycode: str = "",
         initial_language: str = "en",
-        cli_view_center_alt_specified: bool = False,
-        cli_view_center_az_specified: bool = False,
-        show_cli_view_center_checkbox: bool = True,
+        show_keep_view_center_checkbox: bool = True,
     ) -> None:
         super().__init__(parent)
         self._services = services or ApplicationServices()
@@ -52,8 +50,6 @@ class PlaceSearchDialog(QDialog):
         self._query_text = str(initial_query).strip()
         self._countrycode_text = str(initial_countrycode).strip()
         self._language_text = str(initial_language).strip() or "en"
-        self._cli_view_center_alt_specified = bool(cli_view_center_alt_specified)
-        self._cli_view_center_az_specified = bool(cli_view_center_az_specified)
         self.place_search_finished.connect(self._on_place_search_finished)
 
         layout = QVBoxLayout(self)
@@ -91,8 +87,8 @@ class PlaceSearchDialog(QDialog):
         self._status.setVisible(False)
         layout.addWidget(self._status)
 
-        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
-        if show_cli_view_center_checkbox:
+        self._keep_view_center = KeepViewCenterCheckBox(self)
+        if show_keep_view_center_checkbox:
             layout.addWidget(self._keep_view_center)
         else:
             self._keep_view_center.setVisible(False)
@@ -116,12 +112,7 @@ class PlaceSearchDialog(QDialog):
         target = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(target, SearchJumpTarget):
             return None
-        return replace(
-            target,
-            keep_view_center=self._keep_view_center.isChecked(),
-            marker_duration_seconds=180.0,
-            preserve_cli_view_center=False,
-        )
+        return replace(target, view_center_mode=self._keep_view_center.view_center_mode())
 
     def search_query(self) -> str:
         return self._search.text().strip()

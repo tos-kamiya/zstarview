@@ -129,6 +129,7 @@ def _patch_common(monkeypatch, *, delta_t: timedelta) -> None:
             star_catalog_lod6_indices=None,
             star_catalog_meta=None,
             dso_catalog_np=None,
+            named_stars_search_all=[],
         ),
     )
     monkeypatch.setattr(
@@ -1207,7 +1208,7 @@ def test_main_parallelizes_independent_export_layers(monkeypatch) -> None:
 
 
 def test_export_place_search_lists_all_candidates(monkeypatch, capsys) -> None:
-    from zstarview.cli import export_image_inputs
+    from zstarview.search import resolver as search_resolver
     from zstarview.search.models import SearchJumpTarget, SearchResolution
 
     _patch_common(monkeypatch, delta_t=timedelta(0))
@@ -1222,7 +1223,7 @@ def test_export_place_search_lists_all_candidates(monkeypatch, capsys) -> None:
     def resolve(query, **kwargs):
         calls.append((query, kwargs))
         return SearchResolution(query=query, candidates=targets)
-    monkeypatch.setattr(export_image_inputs, "resolve_place_search", resolve)
+    monkeypatch.setattr(search_resolver, "resolve_place_search", resolve)
     with pytest.raises(SystemExit) as exc:
         mod._build_window_inputs_from_args(args)
     assert exc.value.code == 0
@@ -1231,7 +1232,7 @@ def test_export_place_search_lists_all_candidates(monkeypatch, capsys) -> None:
 
 
 def test_export_place_search_rejects_ambiguous_result(monkeypatch, capsys) -> None:
-    from zstarview.cli import export_image_inputs
+    from zstarview.search import resolver as search_resolver
     from zstarview.search.models import SearchJumpTarget, SearchResolution
 
     _patch_common(monkeypatch, delta_t=timedelta(0))
@@ -1241,7 +1242,7 @@ def test_export_place_search_rejects_ambiguous_result(monkeypatch, capsys) -> No
     args.search_place_lang = None
     targets = tuple(SearchJumpTarget(label=name, kind="place", sort_key=(i, name))
                     for i, name in enumerate(("First", "Second")))
-    monkeypatch.setattr(export_image_inputs, "resolve_place_search", lambda query, **kwargs:
+    monkeypatch.setattr(search_resolver, "resolve_place_search", lambda query, **kwargs:
                         SearchResolution(query=query, candidates=targets))
     with pytest.raises(SystemExit) as exc:
         mod._build_window_inputs_from_args(args)
@@ -1251,6 +1252,7 @@ def test_export_place_search_rejects_ambiguous_result(monkeypatch, capsys) -> No
 
 def test_export_place_search_keeps_observer_and_centers_target(monkeypatch) -> None:
     from zstarview.cli import export_image_inputs
+    from zstarview.search import resolver as search_resolver
     from zstarview.search.models import SearchJumpTarget, SearchResolution
     from zstarview.types import ViewerData
 
@@ -1263,7 +1265,7 @@ def test_export_place_search_keeps_observer_and_centers_target(monkeypatch) -> N
     args.view_center_alt = 10.0
     target = SearchJumpTarget(label="Station", kind="place", sort_key=(0.0, "station"),
                               latitude_deg=36.0, longitude_deg=140.0)
-    monkeypatch.setattr(export_image_inputs, "resolve_place_search", lambda query, **kwargs:
+    monkeypatch.setattr(search_resolver, "resolve_place_search", lambda query, **kwargs:
                         SearchResolution(query=query, candidates=(target,), selected_target=target))
     monkeypatch.setattr(mod, "prepare_window_viewer_data", lambda *_a, **_kw: ViewerData(
         location=(35.0, 139.0), timezone_name="UTC", city_name="Test City",
@@ -1278,3 +1280,23 @@ def test_export_place_search_keeps_observer_and_centers_target(monkeypatch) -> N
     assert viewer.view_center == (10.0, 220.0)
     assert overlay.label == "Station"
     assert (overlay.alt_deg, overlay.az_deg) == (12.5, 220.0)
+
+
+def test_export_place_search_reports_no_candidates(monkeypatch, capsys) -> None:
+    from zstarview.search import resolver as search_resolver
+    from zstarview.search.models import SearchResolution
+
+    _patch_common(monkeypatch, delta_t=timedelta(0))
+    args = _Args()
+    args.search_place = "Nowhere"
+    args.search_place_countrycode = None
+    args.search_place_lang = None
+    monkeypatch.setattr(
+        search_resolver,
+        "resolve_place_search",
+        lambda query, **_kwargs: SearchResolution(query=query, candidates=()),
+    )
+    with pytest.raises(SystemExit) as exc:
+        mod._build_window_inputs_from_args(args)
+    assert exc.value.code == 1
+    assert "No search candidates found for 'Nowhere'" in capsys.readouterr().err

@@ -16,13 +16,9 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QImage, QImageWriter
 
 from ..location_resolver import ResolvedLocation
-from ..paths import OBSERVER_MAX_ALT_DEG, OBSERVER_MIN_ALT_DEG
 from ..render import background as render_background
 from ..render.pipeline import RenderStyle
 from ..search.models import SearchJumpTarget
-from ..search.view_center import (
-    search_view_center_for_target as _search_view_center_for_target,  # noqa: F401
-)
 from ..types import CelestialData, ViewerData
 from .export_image_support import (
     EXPORT_IMAGE_METADATA_SCHEMA,
@@ -342,13 +338,3 @@ def _format_search_candidate_line(target: SearchJumpTarget) -> str:
         f"kind={target.kind}",
     ]
     return " | ".join(parts)
-
-def _format_search_failure_message(query: str, candidate_count: int) -> str:
-    if candidate_count <= 0:
-        return f"No search candidates found for {query!r}"
-    return f"Search query {query!r} matched {candidate_count} candidates"
-
-def _clamp_view_center_altitude(alt_deg: float) -> float:
-    return max(
-        float(OBSERVER_MIN_ALT_DEG), min(float(OBSERVER_MAX_ALT_DEG), float(alt_deg))
-    )

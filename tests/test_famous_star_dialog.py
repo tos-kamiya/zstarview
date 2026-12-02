@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QApplication, QListWidget
 
 from zstarview.gui.famous_star_dialog import NamedStarJumpDialog
 from zstarview.gui.famous_star_shortcuts import build_named_star_shortcuts
+from zstarview.search.models import SearchViewCenterMode
 
 _app = QApplication.instance() or QApplication([])
 
@@ -35,8 +36,8 @@ def test_named_star_jump_dialog_includes_satellite_tab_and_correct_title() -> No
     assert selected_star.name == "ISS"
 
 
-def test_named_star_view_center_option_defaults_to_off() -> None:
+def test_named_star_view_center_option_defaults_to_target() -> None:
     dialog = NamedStarJumpDialog({})
-    assert not dialog.keep_view_center()
+    assert dialog.view_center_mode() is SearchViewCenterMode.TARGET
     dialog._keep_view_center.setChecked(True)
-    assert dialog.keep_view_center()
+    assert dialog.view_center_mode() is SearchViewCenterMode.CURRENT

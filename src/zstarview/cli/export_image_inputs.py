@@ -32,17 +32,18 @@ from ..paths import (
     THEME_STYLES_BY_PRESET,
 )
 from ..render.molecular_cloud_overlay import is_molecular_cloud_cache_available
-from ..search.jpl import resolve_jpl_target_state_vector, search_jpl_targets
+from ..search.jpl import resolve_jpl_target_state_vector
 from ..search.models import SearchJumpTarget
-from ..search.resolver import compute_search_target_altaz, resolve_search_targets
-from ..search.places import resolve_place_search
-from ..search.satellites import resolve_satellite_target_altaz, search_satellite_targets
-from ..types import ViewerData
-from .export_image_output import (
-    _format_search_candidate_line,
-    _format_search_failure_message,
-    _search_view_center_for_target,
+from ..search.resolver import (
+    compute_search_target_altaz,
+    format_search_failure_message,
+    resolve_search_request,
 )
+from ..search.satellites import resolve_satellite_target_altaz
+from ..search.view_center import search_view_center_for_target
+from ..types import ViewerData
+from .args import search_request_from_args
+from .export_image_output import _format_search_candidate_line
 from .export_image_support import (
     DEFAULT_EXPORT_IMAGE_SKY_UPDATE_INTERVAL,
     OPEN_METEO_CONSENT_REQUIRED_MESSAGE,
@@ -171,33 +172,18 @@ def _build_window_inputs_from_args(
         ),
     )
 
-    place_search = str(getattr(args, "search_place", None) or "").strip()
-    search_query = place_search or str(args.search or "").strip()
+    search_request = search_request_from_args(args)
     search_overlay_target: SearchJumpTarget | None = None
-    if search_query:
+    if search_request is not None:
         fixed_alt = bool(args.view_center_alt_specified)
         fixed_az = bool(args.view_center_az_specified)
         target_time_utc = datetime.now(timezone.utc) + delta_t
         try:
-            if place_search:
-                resolution = resolve_place_search(
-                    place_search,
-                    countrycode=args.search_place_countrycode,
-                    language=args.search_place_lang or "en",
-                )
-            else:
-                resolution = resolve_search_targets(
-                    search_query,
-                    catalogs.named_stars_search_all,
-                    satellite_search_callback=lambda query: search_satellite_targets(
-                        query,
-                        target_time_utc=target_time_utc,
-                    ),
-                    jpl_search_callback=lambda query: search_jpl_targets(
-                        query,
-                        target_time_utc=target_time_utc,
-                    ),
-                )
+            resolution = resolve_search_request(
+                search_request,
+                catalogs.named_stars_search_all,
+                target_time_utc=target_time_utc,
+            )
         except Exception as exc:
             host().sys.stderr.write(f"{exc}\n")
             raise SystemExit(1) from exc
@@ -209,9 +195,7 @@ def _build_window_inputs_from_args(
                 host().sys.stdout.flush()
             raise SystemExit(0)
         if len(candidates) != 1 or resolution.selected_target is None:
-            host().sys.stderr.write(
-                _format_search_failure_message(search_query, len(candidates)) + "\n"
-            )
+            host().sys.stderr.write(format_search_failure_message(resolution) + "\n")
             if lines:
                 host().sys.stderr.write("\n".join(lines) + "\n")
                 host().sys.stderr.flush()
@@ -257,7 +241,7 @@ def _build_window_inputs_from_args(
             target_az = float(altaz[1]) % 360.0
             viewer_data = replace(
                 viewer_data,
-                view_center=_search_view_center_for_target(
+                view_center=search_view_center_for_target(
                     base_view_center=view_center,
                     target_alt_deg=target_alt,
                     target_az_deg=target_az,

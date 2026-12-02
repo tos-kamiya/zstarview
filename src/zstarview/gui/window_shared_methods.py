@@ -29,6 +29,7 @@ class SkyWindowSharedMethods:
     if TYPE_CHECKING:
         # Defined in window.py.
         def _aircraft_layer_enabled(self) -> bool: ...
+        def _clear_search_results(self) -> None: ...
         def _clear_cloud_render_buffers(
             self,
             *,

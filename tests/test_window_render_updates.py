@@ -1,4 +1,5 @@
 
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -21,6 +22,8 @@ from zstarview.gui.famous_star_shortcuts import SearchJumpTarget
 from zstarview.gui.window import SkyWindow
 from zstarview.gui.window_state import SkyWindowState
 from zstarview.location_resolver import PlaceTargetProjection
+from zstarview.search.constants import SEARCH_MARKER_DURATION_SECONDS
+from zstarview.search.models import SearchViewCenterMode
 from zstarview.types import ViewerData
 
 
@@ -727,7 +730,6 @@ def test_jump_to_jpl_small_body_target_can_set_persistent_overlay(caplog) -> Non
                     subtitle="Asteroid / 1 Ceres",
                     object_key="20000001",
                     command="DES=20000001;",
-                    persistent_keep_marker=True,
                 ),
             )
 
@@ -736,7 +738,10 @@ def test_jump_to_jpl_small_body_target_can_set_persistent_overlay(caplog) -> Non
     assert dummy.state.jump_highlight_altaz == (12.5, 220.0)
     assert dummy.state.persistent_search_target is not None
     assert dummy.state.persistent_search_target.label == "Ceres"
-    assert dummy.state.persistent_search_target.persistent_keep_marker is True
+    assert (
+        dummy.state.persistent_search_until_ms - time.monotonic() * 1000.0
+        == pytest.approx(SEARCH_MARKER_DURATION_SECONDS * 1000.0, abs=1000.0)
+    )
     assert (
         "Search target set: label=Ceres kind=jpl_small_body alt=12.5 az=220.0"
         in caplog.text
@@ -790,7 +795,6 @@ def test_jump_to_jpl_small_body_target_uses_state_vector_when_present(
             subtitle="Asteroid / 1 Ceres",
             object_key="20000001",
             command="DES=20000001;",
-            persistent_keep_marker=True,
         ),
     )
 
@@ -814,7 +818,7 @@ def test_jump_to_jpl_small_body_target_uses_state_vector_when_present(
         (True, True, (5.0, 210.0)),
     ],
 )
-def test_jump_to_jpl_small_body_target_honors_fixed_search_axes(
+def test_jump_to_jpl_small_body_target_in_cli_axes_mode_honors_fixed_axes(
     fixed_alt: bool, fixed_az: bool, expected: tuple[float, float]
 ) -> None:
     dummy = _WindowStub()
@@ -862,13 +866,14 @@ def test_jump_to_jpl_small_body_target_honors_fixed_search_axes(
                 subtitle="Asteroid / 1 Ceres",
                 object_key="20000001",
                 command="DES=20000001;",
+                view_center_mode=SearchViewCenterMode.CLI_AXES,
             ),
         )
 
     assert dummy.viewer_data.view_center == pytest.approx(expected)
 
 
-def test_jump_to_jpl_small_body_target_can_disable_fixed_search_axes() -> None:
+def test_jump_to_search_target_in_target_mode_ignores_cli_axes() -> None:
     dummy = _WindowStub()
     dummy.viewer_data = ViewerData(
         location=(35.0, 139.0),
@@ -914,14 +919,13 @@ def test_jump_to_jpl_small_body_target_can_disable_fixed_search_axes() -> None:
                 subtitle="Asteroid / 1 Ceres",
                 object_key="20000001",
                 command="DES=20000001;",
-                preserve_cli_view_center=False,
             ),
         )
 
     assert dummy.viewer_data.view_center == (12.5, 220.0)
 
 
-def test_jump_to_jpl_small_body_target_without_keep_flags_clears_overlay() -> None:
+def test_jump_to_search_target_replaces_previous_result() -> None:
     dummy = _WindowStub()
     dummy.viewer_data = ViewerData(
         location=(35.0, 139.0),
@@ -938,7 +942,6 @@ def test_jump_to_jpl_small_body_target_without_keep_flags_clears_overlay() -> No
             sort_key=(0.0, "old"),
             alt_deg=10.0,
             az_deg=30.0,
-            persistent_keep_marker=True,
         ),
     )
     dummy.satellite_state = SimpleNamespace(records_by_group={}, set_banner=Mock())
@@ -975,6 +978,71 @@ def test_jump_to_jpl_small_body_target_without_keep_flags_clears_overlay() -> No
         )
 
     assert dummy.state.persistent_search_target.label == "Ceres"
+
+
+def test_jump_to_search_target_in_current_mode_keeps_view_center(monkeypatch) -> None:
+    dummy = _WindowStub()
+    dummy.viewer_data = ViewerData(
+        location=(35.0, 139.0),
+        timezone_name="Asia/Tokyo",
+        city_name="Tokyo",
+        view_center=(20.0, 30.0),
+        observer_height_m=1.7,
+    )
+    dummy.state = SkyWindowState(render_view_center=(20.0, 30.0))
+    dummy.satellite_state = SimpleNamespace(records_by_group={}, set_banner=Mock())
+    dummy._begin_viewport_interaction_mode = Mock()
+    dummy._sync_view_altitude_actions = Mock()
+    dummy.update = Mock()
+    single_shot = Mock()
+    monkeypatch.setattr(window_module.QTimer, "singleShot", single_shot)
+    monkeypatch.setattr(
+        window_module,
+        "_project_place_targets_to_altaz",
+        lambda **_kwargs: (SimpleNamespace(alt_deg=5.0, az_deg=145.0),),
+    )
+
+    SkyWindow._jump_to_search_target(
+        dummy,
+        SearchJumpTarget(
+            label="Tokyo Station",
+            kind="place",
+            sort_key=(0.0, "tokyo station"),
+            latitude_deg=35.681236,
+            longitude_deg=139.767125,
+            view_center_mode=SearchViewCenterMode.CURRENT,
+        ),
+    )
+
+    assert dummy.viewer_data.view_center == (20.0, 30.0)
+    dummy._begin_viewport_interaction_mode.assert_not_called()
+    single_shot.assert_not_called()
+    assert dummy.state.jump_highlight_altaz == (5.0, 145.0)
+    assert dummy.state.persistent_search_target is not None
+    assert dummy.state.persistent_search_target.alt_deg == 5.0
+
+
+def test_clear_search_results_removes_marker_and_highlight() -> None:
+    dummy = _WindowStub()
+    dummy.state = SkyWindowState(
+        render_view_center=(20.0, 30.0),
+        persistent_search_target=SearchJumpTarget(
+            label="Ceres", kind="jpl_small_body", sort_key=(0.0, "ceres")
+        ),
+        persistent_search_until_ms=1000.0,
+        jump_highlight_name="Ceres",
+        jump_highlight_altaz=(10.0, 20.0),
+        jump_highlight_until_ms=1000.0,
+    )
+    dummy.request_client_update = Mock()
+
+    SkyWindow._clear_search_results(dummy)
+
+    assert dummy.state.persistent_search_target is None
+    assert dummy.state.persistent_search_until_ms == 0.0
+    assert dummy.state.jump_highlight_name is None
+    assert dummy.state.jump_highlight_altaz is None
+    dummy.request_client_update.assert_called_once()
 
 
 def test_handle_client_resize_discards_cached_sky_disc_and_requests_refresh() -> None:

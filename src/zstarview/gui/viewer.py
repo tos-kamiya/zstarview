@@ -16,7 +16,13 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..astro import load_ephemeris
 from ..cache_maintenance import LongLivedCacheClearCooldownError, clear_long_lived_cache
 from ..catalog import load_dso_catalog, load_star_catalog
-from ..cli.args import _argv_has_option, _parse_cloud_stripe, _parse_window_geometry, parse_args
+from ..cli.args import (
+    _argv_has_option,
+    _parse_cloud_stripe,
+    _parse_window_geometry,
+    parse_args,
+    search_request_from_args,
+)
 from ..cloud_voxel_style import CloudVoxelMarkStyle
 from ..config import (
     CACHE_RETENTION_DEFAULT_HOURS,
@@ -78,10 +84,12 @@ from ..runtime_diagnostics import (
     collect_runtime_diagnostics,
     format_runtime_diagnostics,
 )
-from ..search.jpl import search_jpl_targets
-from ..search.resolver import resolve_search_targets
-from ..search.places import resolve_place_search
-from ..search.satellites import search_satellite_targets
+from ..search.models import (
+    SearchJumpTarget,
+    SearchRequest,
+    SearchViewCenterMode,
+)
+from ..search.resolver import format_search_failure_message, resolve_search_request
 from ..startup_log import BufferedStartupLogHandler
 from ..types import ViewerData
 from .application_services import ApplicationServices
@@ -139,8 +147,7 @@ class _StartupBootstrap(QObject):
 
     def _run(self) -> None:
         try:
-            place_search = str(getattr(self._args, "search_place", "") or "").strip()
-            startup_search = place_search or str(getattr(self._args, "search", "") or "").strip()
+            search_request = search_request_from_args(self._args)
             city = resolve_launch_location(
                 getattr(self._args, "city", None),
                 place_query=getattr(self._args, "place", None),
@@ -165,35 +172,10 @@ class _StartupBootstrap(QObject):
                 timezone_override=timezone_override,
             )
             startup_search_target = None
-            if startup_search:
-                startup_target_time_utc = target_time_utc_from_delta(delta_t)
-                if place_search:
-                    resolution = resolve_place_search(
-                        place_search,
-                        countrycode=getattr(self._args, "search_place_countrycode", None),
-                        language=getattr(self._args, "search_place_lang", None) or "en",
-                    )
-                else:
-                    resolution = resolve_search_targets(
-                        startup_search,
-                        self._catalogs.named_stars_search_all,
-                        satellite_search_callback=lambda query: search_satellite_targets(
-                            query, target_time_utc=startup_target_time_utc
-                        ),
-                        jpl_search_callback=lambda query: search_jpl_targets(
-                            query, target_time_utc=startup_target_time_utc
-                        ),
-                    )
-                count = len(resolution.candidates)
-                if not count:
-                    raise LaunchSetupError(f"No search candidates found for {startup_search!r}")
-                chosen = resolution.candidates[0]
-                safe_label = chosen.label.encode("ascii", "backslashreplace").decode("ascii")
-                safe_id = (chosen.object_key or chosen.command or chosen.label).encode(
-                    "ascii", "backslashreplace"
-                ).decode("ascii")
-                logger.info("Search matched %d candidate(s); selected label=%s id=%s", count, safe_label, safe_id)
-                startup_search_target = replace(chosen, marker_duration_seconds=180.0)
+            if search_request is not None:
+                startup_search_target = self._resolve_startup_search(
+                    search_request, target_time_utc_from_delta(delta_t)
+                )
             observer_height_value = getattr(self._args, "observer_height_m", None)
             if not isinstance(observer_height_value, (str, int, float)):
                 observer_height_value = getattr(city, "height_add_m", 1.7)
@@ -238,6 +220,29 @@ class _StartupBootstrap(QObject):
         except Exception as exc:
             logger.exception("Startup failed")
             self.failed.emit(str(exc))
+
+    def _resolve_startup_search(
+        self, request: SearchRequest, target_time_utc: datetime
+    ) -> SearchJumpTarget:
+        resolution = resolve_search_request(
+            request,
+            self._catalogs.named_stars_search_all,
+            target_time_utc=target_time_utc,
+        )
+        if not resolution.candidates:
+            raise LaunchSetupError(format_search_failure_message(resolution))
+        chosen = resolution.candidates[0]
+        logger.info(
+            "Search matched %d candidate(s); selected label=%s id=%s",
+            len(resolution.candidates),
+            _ascii_text(chosen.label),
+            _ascii_text(chosen.object_key or chosen.command or chosen.label),
+        )
+        return replace(chosen, view_center_mode=SearchViewCenterMode.CLI_AXES)
+
+
+def _ascii_text(text: str) -> str:
+    return text.encode("ascii", "backslashreplace").decode("ascii")
 
 
 class _StartupRevealGate:

@@ -105,7 +105,6 @@ def test_render_hud_overlay_draws_persistent_search_label(monkeypatch) -> None:
             sort_key=(0.0, "dubhe"),
             alt_deg=50.0,
             az_deg=20.0,
-            persistent_keep_marker=True,
         ),
     )
 

@@ -84,7 +84,6 @@ def test_jump_to_jpl_major_body_target_keeps_overlay() -> None:
                 object_key="499",
                 command="499",
                 jpl_group="mb",
-                persistent_keep_marker=True,
             ),
         )
 

@@ -8,6 +8,8 @@ import pytest
 
 from zstarview.gui import viewer
 from zstarview.location_resolver import LocationResolveError
+from zstarview.search import resolver as search_resolver
+from zstarview.search.models import SearchViewCenterMode
 
 
 class _DummyApp:
@@ -376,7 +378,7 @@ def test_startup_search_selects_first_match_and_holds_it_for_three_minutes(
     target = SearchJumpTarget(label="Sirius", kind="star", sort_key=(0.0, "sirius"))
     candidates = tuple(target for _ in range(count))
     monkeypatch.setattr(
-        viewer,
+        search_resolver,
         "resolve_search_targets",
         lambda *_a, **_kw: SearchResolution(
             query="Sirius", candidates=candidates,
@@ -398,7 +400,9 @@ def test_startup_search_selects_first_match_and_holds_it_for_three_minutes(
     bootstrap._run()
     if count:
         assert not errors
-        assert results[0]["startup_search_target"].marker_duration_seconds == 180.0
+        chosen = results[0]["startup_search_target"]
+        assert chosen.label == "Sirius"
+        assert chosen.view_center_mode is SearchViewCenterMode.CLI_AXES
     else:
         assert not results
         assert "No search candidates" in errors[0]
@@ -422,7 +426,7 @@ def test_startup_place_search_selects_first_candidate(monkeypatch) -> None:
     def resolve(query, **kwargs):
         calls.append((query, kwargs))
         return SearchResolution(query=query, candidates=targets)
-    monkeypatch.setattr(viewer, "resolve_place_search", resolve)
+    monkeypatch.setattr(search_resolver, "resolve_place_search", resolve)
     bootstrap = viewer._StartupBootstrap(
         args=args, catalogs=SimpleNamespace(named_stars_search_all=[]),
         view_center=(0.0, 0.0), load_last_city_func=lambda: None,
@@ -433,4 +437,4 @@ def test_startup_place_search_selects_first_candidate(monkeypatch) -> None:
     bootstrap._run()
     assert calls == [("Station", {"countrycode": "jp", "language": "ja"})]
     assert results[0]["startup_search_target"].label == "First"
-    assert results[0]["startup_search_target"].marker_duration_seconds == 180.0
+    assert results[0]["startup_search_target"].view_center_mode is SearchViewCenterMode.CLI_AXES

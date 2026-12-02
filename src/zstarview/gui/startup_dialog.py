@@ -41,19 +41,18 @@ from ..config import (
     CACHE_RETENTION_MIN_HOURS,
 )
 from ..location_resolver import ResolvedLocation, resolve_launch_location
-from ..location_resolver.place_search import search_place_candidates
 from ..paths import (
     OVERLAY_FONT_SIZE_MAX,
     OVERLAY_FONT_SIZE_MIN,
     THEME_PRESET_NAMES,
 )
+from ..search.places import search_place_jump_targets
 from .application_services import ApplicationServices
 from .display_tone_curve import (
     DisplayToneCalibrationDialog,
     format_display_tone_curve,
     parse_display_tone_curve,
 )
-from .famous_star_shortcuts import build_place_search_jump_targets
 from .launch_profile import default_gui_launch_profile, location_source_from_profile
 from .place_search_dialog import PlaceSearchDialog
 
@@ -709,22 +708,14 @@ class StartupDialog(QDialog):
         return payload
 
     def _open_place_search_dialog(self) -> None:
-        def _search_callback(search_query: str, countrycode: str | None, language: str):
-            candidates = search_place_candidates(
-                search_query,
-                countrycode=countrycode,
-                language=language,
-            )
-            return build_place_search_jump_targets(candidates)
-
         dialog = PlaceSearchDialog(
-            _search_callback,
+            search_place_jump_targets,
             parent=self,
             services=self._services,
             initial_query="",
             initial_countrycode="",
             initial_language="en",
-            show_cli_view_center_checkbox=False,
+            show_keep_view_center_checkbox=False,
         )
         dialog.setWindowTitle("Search Place for Startup")
         if dialog.exec() != 1:

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 import zstarview.gui.startup_dialog as startup_dialog_module
+import zstarview.search.places as search_places_module
 from zstarview.gui.startup_dialog import (
     StartupDialog,
     _coerce_float_value,
@@ -396,10 +397,10 @@ def test_startup_dialog_place_search_uses_search_dialog_and_saves_selection(monk
             initial_query: str = "",
             initial_countrycode: str = "",
             initial_language: str = "en",
-            show_cli_view_center_checkbox: bool = True,
+            show_keep_view_center_checkbox: bool = True,
             **_kwargs,
         ) -> None:
-            del parent, initial_query, initial_countrycode, initial_language, show_cli_view_center_checkbox
+            del parent, initial_query, initial_countrycode, initial_language, show_keep_view_center_checkbox
             self._place_search_callback = place_search_callback
             self._targets: list[SearchJumpTarget] = []
 
@@ -429,7 +430,7 @@ def test_startup_dialog_place_search_uses_search_dialog_and_saves_selection(monk
             return self.next_language
 
     monkeypatch.setattr(startup_dialog_module, "PlaceSearchDialog", FakePlaceSearchDialog)
-    monkeypatch.setattr(startup_dialog_module, "search_place_candidates", fake_search_place_candidates)
+    monkeypatch.setattr(search_places_module, "search_place_candidates", fake_search_place_candidates)
 
     dialog = StartupDialog(
         profile={

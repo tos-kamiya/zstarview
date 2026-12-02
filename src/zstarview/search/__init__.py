@@ -7,9 +7,14 @@ from .jpl import (
     resolve_jpl_target_state_vector,
     search_jpl_targets,
 )
-from .models import SearchJumpTarget, SearchRequest, SearchResolution
+from .models import (
+    SearchJumpTarget,
+    SearchRequest,
+    SearchResolution,
+    SearchViewCenterMode,
+)
 from .query import SearchQuerySpec, parse_search_query, search_target_matches_query
-from .resolver import resolve_search_targets
+from .resolver import resolve_search_request, resolve_search_targets
 from .satellites import (
     SATELLITE_TARGETS,
     fetch_current_satellite_records,
@@ -24,12 +29,14 @@ __all__ = [
     "SearchQuerySpec",
     "SearchRequest",
     "SearchResolution",
+    "SearchViewCenterMode",
     "build_horizons_command",
     "extract_horizons_altaz",
     "extract_horizons_state_vector",
     "fetch_current_satellite_records",
     "parse_search_query",
     "resolve_jpl_target_state_vector",
+    "resolve_search_request",
     "resolve_search_targets",
     "search_jpl_targets",
     "search_satellite_targets",

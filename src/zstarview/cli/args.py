@@ -35,6 +35,7 @@ from ..paths import (
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
+from ..search.models import SearchRequest
 
 WindowGeometryArg = Union[str, tuple[int, int, int, int]]
 ImageSizeArg = tuple[int, int]
@@ -434,9 +435,21 @@ def add_search_arguments(
             "Bare queries search label and id; label= and id= limit the search."
         ),
     )
-    parser.add_argument("--search-place", metavar="QUERY", help="Search for a place to view from the observing location.")
-    parser.add_argument("--search-place-countrycode", metavar="CODE", help="Restrict --search-place to an ISO country code.")
-    parser.add_argument("--search-place-lang", metavar="LANG", default=None, help="Language for --search-place (default: en).")
+    parser.add_argument(
+        "--search-place",
+        metavar="QUERY",
+        help="Search for a place to view from the observing location.",
+    )
+    parser.add_argument(
+        "--search-place-countrycode",
+        metavar="CODE",
+        help="Restrict --search-place to an ISO country code.",
+    )
+    parser.add_argument(
+        "--search-place-lang",
+        metavar="LANG",
+        help="Language for --search-place (default: en).",
+    )
     parser.add_argument(
         "--list",
         action="store_true",
@@ -447,6 +460,25 @@ def add_search_arguments(
         ),
     )
 
+
+def search_request_from_args(args: argparse.Namespace) -> SearchRequest | None:
+    """Build the startup search from parsed arguments or the applied GUI profile."""
+    place_query = _optional_text(getattr(args, "search_place", None))
+    if place_query is not None:
+        countrycode = _optional_text(getattr(args, "search_place_countrycode", None))
+        return SearchRequest(
+            query=place_query,
+            kind="place",
+            countrycode=countrycode.lower() if countrycode else None,
+            language=_optional_text(getattr(args, "search_place_lang", None)) or "en",
+        )
+    object_query = _optional_text(getattr(args, "search", None))
+    return SearchRequest(query=object_query) if object_query is not None else None
+
+
+def _optional_text(value: object) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
 
 
 def add_geo_satellite_argument(parser: argparse._ActionsContainer) -> None:
@@ -1819,17 +1851,13 @@ def _validate_main_search_arguments(
         ))
         if count > 1:
             parser.error("only one search option may be specified")
+    # Values are normalized by search_request_from_args, which also covers the GUI profile.
     for name in ("search", "search_place", "search_place_countrycode", "search_place_lang"):
         value = getattr(args, name, None)
-        if value is not None:
-            value = value.strip()
-            if not value:
-                parser.error(f"--{name.replace('_', '-')} must not be empty")
-            setattr(args, name, value)
+        if value is not None and not value.strip():
+            parser.error(f"--{name.replace('_', '-')} must not be empty")
     if args.search_place is None and (args.search_place_countrycode or args.search_place_lang):
         parser.error("--search-place-countrycode and --search-place-lang require --search-place")
-    if args.search_place_countrycode:
-        args.search_place_countrycode = args.search_place_countrycode.lower()
     if not allow_list and getattr(args, "list", False):
         parser.error("--list is only supported by zstarview-export-image")
 

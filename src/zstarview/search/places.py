@@ -36,10 +36,18 @@ def build_place_search_jump_targets(candidates: Iterable[PlaceSearchCandidate]) 
     return targets
 
 
-def resolve_place_search(query: str, *, countrycode: str | None = None, language: str = "en") -> SearchResolution:
-    candidates = tuple(build_place_search_jump_targets(
+def search_place_jump_targets(
+    query: str, countrycode: str | None = None, language: str = "en"
+) -> list[SearchJumpTarget]:
+    return build_place_search_jump_targets(
         search_place_candidates(query, countrycode=countrycode, language=language)
-    ))
+    )
+
+
+def resolve_place_search(
+    query: str, *, countrycode: str | None = None, language: str = "en"
+) -> SearchResolution:
+    candidates = tuple(search_place_jump_targets(query, countrycode, language))
     return SearchResolution(
         query=query,
         candidates=candidates,

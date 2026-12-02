@@ -574,6 +574,14 @@ class _WindowStub:
                 return numeric_values[1], numeric_values[0]
         return None
 
+    def _clear_search_results(self) -> None:
+        window_module.SkyWindowCoreMixin._clear_search_results(self)
+
+    def _move_view_center_toward_search_target(self, *args) -> None:
+        window_module.SkyWindowCoreMixin._move_view_center_toward_search_target(
+            self, *args
+        )
+
     def _viewport_interaction_active(self) -> bool:
         state = self.state
         if state is None:

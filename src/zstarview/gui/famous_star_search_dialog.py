@@ -6,7 +6,6 @@ from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -24,6 +23,7 @@ from ..search.constants import SOLAR_SYSTEM_BODY_QUERIES
 from ..search.models import SearchJumpTarget
 from ..search.query import parse_search_query, search_target_matches_query
 from .application_services import ApplicationServices
+from .keep_view_center_checkbox import KeepViewCenterCheckBox
 
 _JPL_BYPASS_QUERIES = SOLAR_SYSTEM_BODY_QUERIES
 
@@ -37,8 +37,6 @@ class NamedStarSearchDialog(QDialog):
         parent: QWidget | None = None,
         *,
         services: ApplicationServices | None = None,
-        cli_view_center_alt_specified: bool = False,
-        cli_view_center_az_specified: bool = False,
         satellite_search_callback: Callable[[str], Sequence[SearchJumpTarget]] | None = None,
         jpl_search_callback: Callable[[str], Sequence[SearchJumpTarget]] | None = None,
     ) -> None:
@@ -55,8 +53,6 @@ class NamedStarSearchDialog(QDialog):
         self._jpl_search_in_progress = False
         self._local_result_count = 0
         self._clear_persistent_marker_on_accept = False
-        self._cli_view_center_alt_specified = bool(cli_view_center_alt_specified)
-        self._cli_view_center_az_specified = bool(cli_view_center_az_specified)
         self.jpl_search_finished.connect(self._on_jpl_search_finished)
 
         outer = QVBoxLayout(self)
@@ -95,7 +91,7 @@ class NamedStarSearchDialog(QDialog):
         self._status.setVisible(False)
         outer.addWidget(self._status)
 
-        self._keep_view_center = QCheckBox("Do not change Alt/Az", self)
+        self._keep_view_center = KeepViewCenterCheckBox(self)
         outer.addWidget(self._keep_view_center)
 
         buttons = QDialogButtonBox(
@@ -120,12 +116,7 @@ class NamedStarSearchDialog(QDialog):
         target = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(target, SearchJumpTarget):
             return None
-        return replace(
-            target,
-            keep_view_center=self._keep_view_center.isChecked(),
-            marker_duration_seconds=180.0,
-            preserve_cli_view_center=False,
-        )
+        return replace(target, view_center_mode=self._keep_view_center.view_center_mode())
 
     def accept(self) -> None:
         query = self._search.text().strip()

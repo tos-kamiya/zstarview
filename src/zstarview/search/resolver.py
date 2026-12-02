@@ -7,9 +7,11 @@ from ..astro import radec_to_altaz
 from ..location_resolver import project_place_targets_to_altaz
 from ..offline import is_offline
 from .constants import SOLAR_SYSTEM_BODY_QUERIES
-from .jpl import project_jpl_target_altaz_from_state_vector
-from .models import SearchJumpTarget, SearchResolution
+from .jpl import project_jpl_target_altaz_from_state_vector, search_jpl_targets
+from .models import SearchJumpTarget, SearchRequest, SearchResolution
+from .places import resolve_place_search
 from .query import parse_search_query, search_target_matches_query
+from .satellites import search_satellite_targets
 
 
 def resolve_search_targets(
@@ -74,6 +76,45 @@ def resolve_search_targets(
             else "No JPL results found"
         ),
     )
+
+
+def resolve_search_request(
+    request: SearchRequest,
+    local_targets: Sequence[SearchJumpTarget],
+    *,
+    target_time_utc: datetime,
+) -> SearchResolution:
+    """Resolve a command-line or startup-profile search."""
+    if request.kind == "place":
+        return resolve_place_search(
+            request.query,
+            countrycode=request.countrycode,
+            language=request.language,
+        )
+    return resolve_search_targets(
+        request.query,
+        local_targets,
+        satellite_search_callback=lambda query: search_satellite_targets(
+            query, target_time_utc=target_time_utc
+        ),
+        jpl_search_callback=lambda query: search_jpl_targets(
+            query, target_time_utc=target_time_utc
+        ),
+    )
+
+
+def format_search_failure_message(resolution: SearchResolution) -> str:
+    """Describe a resolution without exactly one candidate."""
+    count = len(resolution.candidates)
+    if count == 0:
+        message = f"No search candidates found for {resolution.query!r}"
+    else:
+        message = f"Search query {resolution.query!r} matched {count} candidates"
+    return _ascii_text(message)
+
+
+def _ascii_text(text: str) -> str:
+    return text.encode("ascii", "backslashreplace").decode("ascii")
 
 
 def compute_search_target_altaz(
