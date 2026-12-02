@@ -13,6 +13,7 @@ from astropy.coordinates import (
     SkyCoord,
 )
 
+from ..satellite_constants import SATELLITE_FETCH_TIMEOUT_SECONDS
 from ..satellites import (
     HORIZONS_API_URL,
     HORIZONS_LOOKUP_API_URL,
@@ -20,9 +21,8 @@ from ..satellites import (
     fetch_horizons_observer_csv,
     fetch_horizons_vector_csv,
 )
-from ..satellite_constants import SATELLITE_FETCH_TIMEOUT_SECONDS
 from .constants import SOLAR_SYSTEM_BODY_QUERIES
-from .models import SearchJumpTarget
+from .models import SearchJumpTarget, SearchServiceError
 from .query import parse_search_query
 
 logger = logging.getLogger(__name__)
@@ -108,6 +108,7 @@ def search_jpl_targets(
     lookup_impl = lookup_fetch or fetch_horizons_lookup
     resolved_time_utc = target_time_utc or datetime.now(timezone.utc)
     targets: list[SearchJumpTarget] = []
+    lookup_errors: list[Exception] = []
     for group in tuple(str(group).strip() for group in groups if str(group).strip()):
         group_label = (
             "major body"
@@ -127,6 +128,7 @@ def search_jpl_targets(
             )
         except Exception as exc:
             logger.info("JPL %s lookup failed for %s: %s", group_label, query, exc)
+            lookup_errors.append(exc)
             continue
         result = lookup_payload.get("result")
         if not isinstance(result, list) or not result:
@@ -159,6 +161,11 @@ def search_jpl_targets(
                     jpl_group=group,
                 )
             )
+    if not targets and lookup_errors:
+        # Without results, a failed lookup leaves the outcome unknown rather than empty.
+        raise SearchServiceError(
+            f"JPL Horizons lookup failed: {lookup_errors[0]}"
+        ) from lookup_errors[0]
     return targets
 
 

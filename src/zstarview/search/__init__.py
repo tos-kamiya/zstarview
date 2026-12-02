@@ -11,6 +11,7 @@ from .models import (
     SearchJumpTarget,
     SearchRequest,
     SearchResolution,
+    SearchServiceError,
     SearchViewCenterMode,
 )
 from .query import SearchQuerySpec, parse_search_query, search_target_matches_query
@@ -29,6 +30,7 @@ __all__ = [
     "SearchQuerySpec",
     "SearchRequest",
     "SearchResolution",
+    "SearchServiceError",
     "SearchViewCenterMode",
     "build_horizons_command",
     "extract_horizons_altaz",

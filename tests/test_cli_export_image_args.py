@@ -191,6 +191,13 @@ def test_format_search_failure_message_reports_no_results() -> None:
     assert format_search_failure_message(resolution) == "No search candidates found for 'Jupyter'"
 
 
+def test_format_search_failure_message_reports_offline_skip() -> None:
+    resolution = SearchResolution(query="Ceres", candidates=(), online_search_skipped=True)
+    assert format_search_failure_message(resolution) == (
+        "No search candidates found for 'Ceres' (online search is off in offline mode)"
+    )
+
+
 def test_format_search_failure_message_reports_multiple_results() -> None:
     target = SearchJumpTarget(label="Mars", kind="jpl_body", sort_key=(0.0, "mars"))
     resolution = SearchResolution(query="Mars", candidates=(target, target))

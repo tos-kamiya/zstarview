@@ -1282,6 +1282,28 @@ def test_export_place_search_keeps_observer_and_centers_target(monkeypatch) -> N
     assert (overlay.alt_deg, overlay.az_deg) == (12.5, 220.0)
 
 
+def test_export_place_search_reports_unreachable_service(monkeypatch, capsys) -> None:
+    from zstarview.location_resolver import PlaceSearchNetworkError
+    from zstarview.search import resolver as search_resolver
+
+    _patch_common(monkeypatch, delta_t=timedelta(0))
+    args = _Args()
+    args.search_place = "Station"
+    args.search_place_countrycode = None
+    args.search_place_lang = None
+
+    def unreachable(query, **_kwargs):
+        raise PlaceSearchNetworkError("Place search requires a network connection")
+
+    monkeypatch.setattr(search_resolver, "resolve_place_search", unreachable)
+    with pytest.raises(SystemExit) as exc:
+        mod._build_window_inputs_from_args(args)
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Search for 'Station' could not be completed:" in err
+    assert "No search candidates" not in err
+
+
 def test_export_place_search_reports_no_candidates(monkeypatch, capsys) -> None:
     from zstarview.search import resolver as search_resolver
     from zstarview.search.models import SearchResolution

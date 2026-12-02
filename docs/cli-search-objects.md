@@ -14,3 +14,5 @@
 The specified view axes remain fixed; unspecified axes move as close as possible to the target. The view altitude is limited to -45 to 90 degrees. In the GUI, the search marker and label remain for three minutes; in an exported image they are drawn in the image.
 
 GUI startup selects the first match and logs the choice. Image export reports ambiguous searches and supports `--list` for both search types. Only one search option may be supplied.
+
+When nothing matches, the error reads `No search candidates found for 'QUERY'`. When Nominatim or JPL Horizons cannot be reached and the result is unknown, it reads `Search for 'QUERY' could not be completed:` followed by the reason.

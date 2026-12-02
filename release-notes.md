@@ -10,6 +10,8 @@
   `--search-object` is an alias for `--search`. Viewer startup selects
   the first match; image export reports multiple matches and supports
   `--list` for both search types. Remove `--search-keep-marker`.
+- Startup and image-export search errors tell a search with no match
+  apart from one that could not reach Nominatim or JPL Horizons.
 - JPL search results are no longer refreshed hourly; like other
   results, their marker stays where it was found.
 - Search respects explicitly specified view-center axes in the viewer

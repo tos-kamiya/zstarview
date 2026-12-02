@@ -9,7 +9,7 @@ import pytest
 from zstarview.gui import viewer
 from zstarview.location_resolver import LocationResolveError
 from zstarview.search import resolver as search_resolver
-from zstarview.search.models import SearchViewCenterMode
+from zstarview.search.models import SearchServiceError, SearchViewCenterMode
 
 
 class _DummyApp:
@@ -438,3 +438,69 @@ def test_startup_place_search_selects_first_candidate(monkeypatch) -> None:
     assert calls == [("Station", {"countrycode": "jp", "language": "ja"})]
     assert results[0]["startup_search_target"].label == "First"
     assert results[0]["startup_search_target"].view_center_mode is SearchViewCenterMode.CLI_AXES
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        SearchServiceError("JPL Horizons lookup failed: timed out"),
+        OSError("Network is unreachable"),
+    ],
+)
+def test_startup_search_reports_unreachable_service_separately(
+    monkeypatch, failure: Exception
+) -> None:
+    args = _make_args(close_on_startup_error=False)
+    args.search = "Ceres"
+    _install_common_mocks(monkeypatch, args, resolve_location_raises=False)
+    monkeypatch.setattr(viewer, "cleanup_place_launch_metadata", lambda: None)
+    monkeypatch.setattr(viewer, "parse_launch_time_arguments", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(viewer, "target_time_utc_from_delta", lambda _delta: None)
+
+    def unreachable(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(search_resolver, "resolve_search_targets", unreachable)
+    bootstrap = viewer._StartupBootstrap(
+        args=args, catalogs=SimpleNamespace(named_stars_search_all=[]),
+        view_center=(0.0, 0.0), load_last_city_func=lambda: None,
+        save_last_city_func=lambda _city: None, services=SimpleNamespace(),
+    )
+    errors: list[str] = []
+    bootstrap.failed.connect(errors.append)
+    bootstrap._run()
+
+    assert len(errors) == 1
+    assert errors[0].startswith("Search for 'Ceres' could not be completed: ")
+    assert str(failure) in errors[0]
+    assert "No search candidates" not in errors[0]
+
+
+def test_startup_search_reports_offline_skip_for_no_candidates(monkeypatch) -> None:
+    from zstarview.search.models import SearchResolution
+
+    args = _make_args(close_on_startup_error=False)
+    args.search = "Ceres"
+    _install_common_mocks(monkeypatch, args, resolve_location_raises=False)
+    monkeypatch.setattr(viewer, "cleanup_place_launch_metadata", lambda: None)
+    monkeypatch.setattr(viewer, "parse_launch_time_arguments", lambda *_a, **_kw: 0)
+    monkeypatch.setattr(viewer, "target_time_utc_from_delta", lambda _delta: None)
+    monkeypatch.setattr(
+        search_resolver,
+        "resolve_search_targets",
+        lambda *_a, **_kw: SearchResolution(
+            query="Ceres", candidates=(), online_search_skipped=True
+        ),
+    )
+    bootstrap = viewer._StartupBootstrap(
+        args=args, catalogs=SimpleNamespace(named_stars_search_all=[]),
+        view_center=(0.0, 0.0), load_last_city_func=lambda: None,
+        save_last_city_func=lambda _city: None, services=SimpleNamespace(),
+    )
+    errors: list[str] = []
+    bootstrap.failed.connect(errors.append)
+    bootstrap._run()
+
+    assert errors == [
+        "No search candidates found for 'Ceres' (online search is off in offline mode)"
+    ]

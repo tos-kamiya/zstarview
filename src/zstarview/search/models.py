@@ -17,6 +17,10 @@ class SearchViewCenterMode(Enum):
     """Keep the current view center."""
 
 
+class SearchServiceError(RuntimeError):
+    """An online search service could not be used, so the result is unknown."""
+
+
 @dataclass(frozen=True)
 class SearchJumpTarget:
     label: str
@@ -55,3 +59,4 @@ class SearchResolution:
     candidates: tuple[SearchJumpTarget, ...]
     selected_target: SearchJumpTarget | None = None
     status: str = ""
+    online_search_skipped: bool = False

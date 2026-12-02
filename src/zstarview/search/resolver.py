@@ -4,11 +4,16 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 
 from ..astro import radec_to_altaz
-from ..location_resolver import project_place_targets_to_altaz
+from ..location_resolver import PlaceSearchNetworkError, project_place_targets_to_altaz
 from ..offline import is_offline
 from .constants import SOLAR_SYSTEM_BODY_QUERIES
 from .jpl import project_jpl_target_altaz_from_state_vector, search_jpl_targets
-from .models import SearchJumpTarget, SearchRequest, SearchResolution
+from .models import (
+    SearchJumpTarget,
+    SearchRequest,
+    SearchResolution,
+    SearchServiceError,
+)
 from .places import resolve_place_search
 from .query import parse_search_query, search_target_matches_query
 from .satellites import search_satellite_targets
@@ -44,6 +49,7 @@ def resolve_search_targets(
             query=spec.raw,
             candidates=tuple(),
             status="No local results (online search is off in offline mode)",
+            online_search_skipped=True,
         )
 
     if satellite_search_callback is not None:
@@ -84,23 +90,32 @@ def resolve_search_request(
     *,
     target_time_utc: datetime,
 ) -> SearchResolution:
-    """Resolve a command-line or startup-profile search."""
-    if request.kind == "place":
-        return resolve_place_search(
+    """Resolve a command-line or startup-profile search.
+
+    Raises SearchServiceError when an online service could not be used, so that
+    callers can tell a failed lookup from a search without candidates.
+    """
+    try:
+        if request.kind == "place":
+            return resolve_place_search(
+                request.query,
+                countrycode=request.countrycode,
+                language=request.language,
+            )
+        return resolve_search_targets(
             request.query,
-            countrycode=request.countrycode,
-            language=request.language,
+            local_targets,
+            satellite_search_callback=lambda query: search_satellite_targets(
+                query, target_time_utc=target_time_utc
+            ),
+            jpl_search_callback=lambda query: search_jpl_targets(
+                query, target_time_utc=target_time_utc
+            ),
         )
-    return resolve_search_targets(
-        request.query,
-        local_targets,
-        satellite_search_callback=lambda query: search_satellite_targets(
-            query, target_time_utc=target_time_utc
-        ),
-        jpl_search_callback=lambda query: search_jpl_targets(
-            query, target_time_utc=target_time_utc
-        ),
-    )
+    except (OSError, PlaceSearchNetworkError, SearchServiceError) as exc:
+        raise SearchServiceError(
+            _ascii_text(f"Search for {request.query!r} could not be completed: {exc}")
+        ) from exc
 
 
 def format_search_failure_message(resolution: SearchResolution) -> str:
@@ -108,6 +123,8 @@ def format_search_failure_message(resolution: SearchResolution) -> str:
     count = len(resolution.candidates)
     if count == 0:
         message = f"No search candidates found for {resolution.query!r}"
+        if resolution.online_search_skipped:
+            message += " (online search is off in offline mode)"
     else:
         message = f"Search query {resolution.query!r} matched {count} candidates"
     return _ascii_text(message)

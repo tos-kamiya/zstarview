@@ -87,6 +87,7 @@ from ..runtime_diagnostics import (
 from ..search.models import (
     SearchJumpTarget,
     SearchRequest,
+    SearchServiceError,
     SearchViewCenterMode,
 )
 from ..search.resolver import format_search_failure_message, resolve_search_request
@@ -224,11 +225,14 @@ class _StartupBootstrap(QObject):
     def _resolve_startup_search(
         self, request: SearchRequest, target_time_utc: datetime
     ) -> SearchJumpTarget:
-        resolution = resolve_search_request(
-            request,
-            self._catalogs.named_stars_search_all,
-            target_time_utc=target_time_utc,
-        )
+        try:
+            resolution = resolve_search_request(
+                request,
+                self._catalogs.named_stars_search_all,
+                target_time_utc=target_time_utc,
+            )
+        except SearchServiceError as exc:
+            raise LaunchSetupError(str(exc)) from exc
         if not resolution.candidates:
             raise LaunchSetupError(format_search_failure_message(resolution))
         chosen = resolution.candidates[0]

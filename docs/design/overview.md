@@ -50,7 +50,7 @@
 
 - `--place`、`--place-countrycode`、`--place-lang` はオンラインの place 検索を使う。
 - `--search` の視線計算は GUI と export-image で共有する。起動ダイアログの Search タブは検索種別と検索語を既存の起動プロファイルおよび CLI 引数に変換する。
-- 起動時の検索は `cli.args.search_request_from_args` が CLI 引数と適用済みの起動プロファイルから `SearchRequest` を作り（空白除去、国コードの小文字化、言語の既定値）、GUI と export-image の両方が `search.resolver.resolve_search_request` で解決する。
+- 起動時の検索は `cli.args.search_request_from_args` が CLI 引数と適用済みの起動プロファイルから `SearchRequest` を作り（空白除去、国コードの小文字化、言語の既定値）、GUI と export-image の両方が `search.resolver.resolve_search_request` で解決する。接続できなかった検索は `SearchServiceError` として、候補0件（`format_search_failure_message`）と区別する。
 - 検索結果へのジャンプでは `SearchJumpTarget.view_center_mode`（`TARGET` / `CLI_AXES` / `CURRENT`）で視線の決め方を選ぶ。ダイアログは `TARGET` か `CURRENT`、起動時の検索は `CLI_AXES` を使う。マーカーは `SEARCH_MARKER_DURATION_SECONDS` 後にスケジューラが消去し、JPL 天体の位置の再取得・再投影は行わない。
 - `--list` は export-image 専用とする。
 - tower / mountain viewpoint のデータセット問い合わせは即時終了パスとして扱い、GUI 本体へは入らない。

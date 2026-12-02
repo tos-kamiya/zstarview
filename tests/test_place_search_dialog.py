@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 from zstarview.gui.famous_star_search_dialog import NamedStarSearchDialog
 from zstarview.gui.famous_star_shortcuts import SearchJumpTarget
 from zstarview.gui.place_search_dialog import PlaceSearchDialog
-from zstarview.search.models import SearchViewCenterMode
+from zstarview.search.models import SearchServiceError, SearchViewCenterMode
 
 _app = QApplication.instance() or QApplication([])
 
@@ -182,6 +182,21 @@ def test_named_star_search_dialog_keeps_jpl_button_enabled_for_local_matches() -
     dialog._search.setText("siri")
 
     assert dialog._jpl_search_button.isEnabled() is True
+
+
+def test_named_star_search_dialog_reports_jpl_lookup_failure() -> None:
+    def failing_search(_query: str) -> list[SearchJumpTarget]:
+        raise SearchServiceError("JPL Horizons lookup failed: timed out")
+
+    dialog = NamedStarSearchDialog([], jpl_search_callback=failing_search)
+    statuses: list[str] = []
+    dialog.jpl_search_finished.connect(
+        lambda _request_id, _targets, status: statuses.append(status)
+    )
+
+    dialog._run_jpl_search(request_id=1, query="Ceres")
+
+    assert statuses == ["Satellite/JPL search failed: JPL Horizons lookup failed: timed out"]
 
 
 def test_named_star_search_dialog_blocks_solar_system_body_jpl_fallback() -> None:
