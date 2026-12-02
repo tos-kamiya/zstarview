@@ -53,7 +53,7 @@ with `-u 0`, or by setting `Urban outline opacity` to 0 in the startup dialog.
 zstarview-gui
 ```
 
-This opens the startup dialog. In the `Location` tab, select `City` and press
+This opens the startup dialog. In the `Observing Conditions` tab, select `City` and press
 `Auto Search` to fill in your current location, then start the viewer.
 
 Map, terrain, building, and cloud data are downloaded on demand and cached

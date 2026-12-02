@@ -42,7 +42,7 @@ right now or at any other moment.
 
 - **Stars**: the sky view shows stars from the selected catalog, with asterisms and other overlays layered on top.
 - **Solar-system bodies**: supports Sun, Moon, and major planets. Minor planets (asteroids) are not displayed yet.
-- **Search**: search named stars, asterisms, places, ISS, and JPL-backed spacecraft from one dialog. When local matches are not found, ISS uses the app's current position first; if ISS is recognized but its current position cannot be obtained, the search fails instead of falling back to JPL. Persistent marker mode keeps both the marker and label visible on the selected target.
+- **Search**: search stars, asterisms, satellites, and JPL bodies with Search Objects, or look for places with Search Places. The selected result keeps a marker and label for three minutes, and can be cleared from the Search menu.
 - **Overlay groups**: the features below are grouped by display layer, and each overlay can be toggled individually from the menu or with its keyboard shortcut.
 - **Flexible location and view center**: specify the observer location with a city name, tower name, mountain name, direct latitude/longitude input, supported Google Maps coordinate URLs, or online place/station search via Nominatim. Adjust the view center with `-A` / `-Z` or the arrow keys. The HUD also shows the observer location and the current `alt/az` view center.
 - **Terminal image export**: `zstarview-export-image` can render the sky headlessly and write it to a file or display it directly in sixel-capable terminals.
@@ -126,7 +126,9 @@ zstarview-gui
 This opens the startup dialog first. Use `zstarview-gui` for the default GUI
 launch flow after installation.
 If you select `City` as the location source and press `Auto Search`, the
-startup dialog fills in your current location automatically.
+startup dialog fills in your current location automatically. The **Search** tab
+can optionally select an object or a place to view at startup without changing
+the observing location.
 
 ### (3) Optional coastline data
 
@@ -201,7 +203,7 @@ The links below cover the detailed option groups, and the linked docs files cont
 
   - [Observing Conditions](docs/cli-observing-conditions.md)
   - [Viewpoint dataset queries](docs/cli-viewpoint-dataset-queries.md)
-  - [Search Objects at startup](docs/cli-search-objects.md)
+  - [Search at startup](docs/cli-search-objects.md)
   - [Celestial](docs/cli-celestial.md)
   - [Atmosphere](docs/cli-atmosphere.md)
   - [Ground](docs/cli-ground.md) (water-surface search radius capped at 64 km)
@@ -335,8 +337,11 @@ From the hamburger menu (`☰`), you can use:
 
 * **Search**
   * **Jump to Named Star...**: Choose from representative named stars (`Vmag <= 2.0`), grouped into North / Equatorial / South, then jump the view center to that star.
-  * **Search Objects...**: Search across named stars, supported asterisms, places, ISS, and JPL-backed spacecraft, then jump to the selected target. If the local star/asterism search finds nothing, ISS uses the app-side current position first; if ISS is recognized but its current position cannot be obtained, the search fails instead of falling back to JPL. Use `Keep marker` to keep both the marker and label visible after the jump.
-  * **Search Places...**: Open a separate place-search dialog backed by OpenStreetMap Nominatim, list matching places/stations/facilities, and jump toward the selected ground location.
+  * **Search Objects...**: Search named stars, supported asterisms, satellites, and JPL bodies. If ISS is recognized but its current position cannot be obtained, the search fails instead of falling back to JPL.
+  * **Search Places...**: Search places, stations, and facilities using OpenStreetMap Nominatim and look toward the selected ground location without changing the observing location.
+  * **Clear Search Result**: Remove the current search marker and label.
+
+  Each search dialog has an unchecked **Do not change Alt/Az** option to keep the current view direction. The marker and label remain for three minutes, or until a new search or Clear Search Result. Their position does not follow a moving target.
 * **Layers**
   * **Celestial group**
     * **Vmag limit**: Show the active stellar magnitude limit as a read-only item.
@@ -371,7 +376,7 @@ From the hamburger menu (`☰`), you can use:
   * **Fullscreen**: Toggle fullscreen display.
   * **Exit**: Quit the application.
 
-After a jump/search, the selected star is highlighted for about 3 seconds using the same UI style as mouse hover (circle marker + name label).
+After a jump/search, the selected star also receives a brief hover-style highlight for about 3 seconds. The search marker and label remain for three minutes.
 
 </details>
 
@@ -818,7 +823,7 @@ However, the **included data** is redistributed according to their respective li
 | `viewpoints/tower_viewpoints.json`                             | Tower/viewpoint dataset packaged for tower-name startup resolution (derived and normalized from Wikidata) | [Wikidata](https://www.wikidata.org/) via local normalization/query workflow documented in `docs/developer/viewpoint-dataset-generation.md` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (Wikidata data) |
 | `viewpoints/mountain_viewpoints.json`                          | Mountain/viewpoint dataset packaged for mountain-name startup resolution (Wikipedia-curated candidates normalized with Wikidata metadata) | [Wikipedia](https://www.wikipedia.org/) candidate collection plus [Wikidata](https://www.wikidata.org/) normalization workflow documented in `docs/developer/viewpoint-dataset-generation.md` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (Wikidata data) |
 | `earth_guide_land_110m_lod*.json`                              | Simplified land geometry used to build the land/ocean mask for the below-horizon Earth guide (the most detailed LOD is used; four LODs are bundled), derived from Natural Earth 1:110m land polygons | [Natural Earth](https://www.naturalearthdata.com/) | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) |
-| Runtime `--place` geocoding requests sent to OpenStreetMap Nominatim | Online place-name geocoding used only when `--place` is requested | [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/) | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) |
+| Runtime place-search requests sent to OpenStreetMap Nominatim | Online search for an observing location or a place to view | [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/) | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) |
 | Runtime IP geolocation requests sent to `ip-api.com` | IP-based location lookup used when `auto` is requested | [ip-api.com](https://ip-api.com/) | [ip-api.com Terms of Service / Privacy Policy](https://ip-api.com/docs/legal) |
 | Runtime water-surface overlay data fetched via Overpass API | Water-surface points derived from OpenStreetMap inland water features for the optional river/lake/pond layer; sea-mask tiles are derived from `https://osmdata.openstreetmap.de/data/water-polygons.html` | [OpenStreetMap](https://www.openstreetmap.org/), [Overpass API](https://overpass-api.de/), [OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) |
 | Runtime road-light overlay data fetched via Overpass API | OpenStreetMap road `way` geometry and `highway` classifications used to generate the optional Road Lights layer | [OpenStreetMap](https://www.openstreetmap.org/) via [Overpass API](https://overpass-api.de/) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/); OpenStreetMap attribution required |
@@ -864,7 +869,7 @@ However, the **included data** is redistributed according to their respective li
 * Celestial-body search uses **JPL Horizons** and the **JPL Small-Body Database** at runtime to resolve matches and observer ephemerides. Search results and ephemerides are subject to the current JPL/JPL SSD usage terms and data notes.
 * Orbital data (TLE/OMM) for the artificial satellite overlay are fetched from **wheretheiss.at** with **CelesTrak** as a fallback source.
 * Terrain horizon data are based on **Copernicus DEM GLO-90**, managed by **ESA** on behalf of the European Commission and obtained by the app through its public AWS distribution/cache flow.
-* Place/station search via `--place` uses the public **OpenStreetMap Nominatim** service and is subject to the Nominatim Usage Policy.
+* Place/station searches for the observing location or a viewing target use the public **OpenStreetMap Nominatim** service and are subject to the Nominatim Usage Policy.
 * Automatic IP-based location lookup uses **ip-api.com** and is subject to the ip-api.com Terms of Service / Privacy Policy, including its non-commercial-use restriction and 45 requests per minute limit.
 * Water-surface overlay data for rivers, lakes, and ponds, and Road Lights road-overlay data, are derived from **OpenStreetMap** features fetched through **Overpass API** and are attributed to **OpenStreetMap contributors** under **ODbL 1.0**.
 * Sea-mask tiles for ocean water surfaces come from [OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) and are also covered by the **OpenStreetMap** attribution / **ODbL 1.0** terms used by that dataset.

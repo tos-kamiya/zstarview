@@ -38,7 +38,7 @@
 
 - **恒星**: 選択したカタログの恒星を天球に表示し、その上にアステリズムなどのオーバーレイを重ねます。
 - **太陽系天体**: 太陽・月・主要惑星に対応しています。小惑星（アステロイド）は未対応です。
-- **検索**: 固有名星、アステリズム、地名、ISS、JPL-backed spacecraft を 1 つのダイアログから検索できます。ローカル検索で見つからない場合は ISS をアプリ側の現在位置で解決します。ISS として認識されたのに現在位置を取得できない場合は、JPL へはフォールバックしません。`Keep marker` を有効にすると選択対象のマーカーとラベルを継続表示できます。
+- **検索**: Search Objects で恒星・アステリズム・人工衛星・JPL 天体を、Search Places で場所を検索できます。選択した結果には3分間マーカーとラベルが付き、Search メニューからクリアできます。
 - **オーバレイのグループ**: 後述する表示機能は表示レイヤーごとにグループ化されています。各オーバレイはメニューまたは対応するキーボードショートカットで個別に切り替えできます。
 - **柔軟な場所指定と表示中心**: 観測者の地点を、都市名、タワー名、山名、緯度経度、対応する Google Maps 座標 URL、または Nominatim を使った地名・駅名検索により指定できます。表示中心は `-A` / `-Z` または矢印キーで調整できます。HUD には、観測者の場所と現在の `alt/az` 視点中心も表示されます。
 - **端末向け画像出力**: `zstarview-export-image` により、CLIコマンドとして空を描画してファイルへ保存したり、sixel 対応端末へ直接表示したりできます。
@@ -110,7 +110,7 @@ Windows Arm64 では、`pipx` で `zstarview` をインストールした後、[
 zstarview-gui
 ```
 
-これは、起動前ダイアログを開いてから GUI を開始する既定の起動方法です。インストール直後は `zstarview-gui` を使ってください。Location source で `City` を選んでから `Auto Search` を押すと、現在位置を自動的に反映できます。
+これは、起動前ダイアログを開いてから GUI を開始する既定の起動方法です。インストール直後は `zstarview-gui` を使ってください。Location source で `City` を選んでから `Auto Search` を押すと、現在位置を自動的に反映できます。**Search** タブでは、観測地点を変えずに起動時に表示する天体や場所を指定できます。
 
 ### (3) オプションの海岸線データ
 
@@ -304,8 +304,11 @@ GUI では、キーボード操作・マウス操作・メニュー操作で視�
 
 * **Search**
   * **Jump to Named Star...**: 代表的な固有名星（`Vmag <= 2.0`）を北天 / 赤道付近 / 南天で選んで、視点中心をその星へ移動します。
-  * **対象検索...**: 固有名付き恒星、対応アステリウム、地名、ISS、JPL-backed spacecraft を横断検索し、選択した対象へ移動します。ローカル検索で見つからない場合は ISS をアプリ側の現在位置で解決し、ISS として認識されたのに現在位置を取得できない場合はエラーにして JPL へはフォールバックしません。`Keep marker` を有効にすると、移動後もマーカーとラベルを継続表示します。
-  * **Search Places...**: OpenStreetMap Nominatim を使う別ダイアログを開き、地名・駅名・施設名の候補から選んだ地表地点の方向へ視点中心を移動します。
+  * **Search Objects...**: 固有名付き恒星、対応アステリズム、人工衛星、JPL 天体を検索します。ISS として認識されたのに現在位置を取得できない場合は、JPL へフォールバックせずエラーにします。
+  * **Search Places...**: OpenStreetMap Nominatim で地名・駅名・施設名を検索し、観測地点を変えずに選択した場所の方向を表示します。
+  * **Clear Search Result**: 現在の検索結果のマーカーとラベルを消去します。
+
+  各検索ダイアログの **Do not change Alt/Az** は初期状態ではオフで、オンにすると現在の視線を維持します。マーカーとラベルは3分間、または新しい検索やクリア操作まで表示されます。移動する対象の位置には追従しません。
 * **Layers**
   * **Celestial グループ**
     * **Vmag limit**: 現在の恒星等級上限を読み取り専用で表示します。
@@ -340,7 +343,7 @@ GUI では、キーボード操作・マウス操作・メニュー操作で視�
   * **Fullscreen**: フルスクリーン表示を切り替えます。
   * **Exit**: アプリケーションを終了します。
 
-ジャンプ/検索の確定後は約 3 秒間、マウスホバー時と同じ見た目（円マーカー + 名称ラベル）で対象星を強調表示します。
+ジャンプ/検索の確定後は対象星を約3秒間ホバー時の見た目で強調します。検索結果のマーカーとラベルは3分間表示します。
 
 </details>
 
@@ -740,7 +743,7 @@ Windows では、Windows セキュリティにより Python 拡張モジュー�
 | `viewpoints/tower_viewpoints.json` | タワー名起動用に同梱している展望塔/タワーデータ（Wikidata 由来の整形データ） | [Wikidata](https://www.wikidata.org/) をローカル整形したもの（手順は `dev-samples/` に記録） | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)（Wikidata データ） |
 | `viewpoints/mountain_viewpoints.json` | 山名起動用に同梱している山頂ビューポイントデータ（Wikipedia で収集した候補を Wikidata メタデータで正規化したデータ） | [Wikipedia](https://www.wikipedia.org/) での候補収集と [Wikidata](https://www.wikidata.org/) による正規化手順（`dev-samples/` に記録） | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)（Wikidata データ） |
 | `earth_guide_land_110m_lod*.json` | 地平線下の地球ガイド用ハッチングを生成するための4段階LODの簡略化陸地形状（Natural Earth 1:110m land polygons 由来） | [Natural Earth](https://www.naturalearthdata.com/) | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) |
-| 実行時に OpenStreetMap Nominatim へ送る `--place` ジオコーディング要求 | `--place` 指定時だけ使うオンライン地名検索 | [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/) | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) |
+| 実行時に OpenStreetMap Nominatim へ送る場所検索要求 | 観測地点や表示対象の場所を探すオンライン地名検索 | [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/) | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) |
 | 実行時に `ip-api.com` へ送る IP ジオロケーション要求 | `auto` 指定時に使う IP ベースの現在地取得 | [ip-api.com](https://ip-api.com/) | [ip-api.com の利用条件 / プライバシーポリシー](https://ip-api.com/docs/legal) |
 | 同梱の Gaia EDR3 拡散全天テクスチャ | 銀河座標の2048x1024 equirectangular形式による恒星の総合明るさ・色テクスチャ | [ESA Gaia EDR3 colour map](https://www.esa.int/ESA_Multimedia/Images/2020/12/The_colour_of_the_sky_from_Gaia_s_Early_Data_Release_3) | [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/) または ESA Standard Licence。ESA/Gaia/DPACのクレジットとA. Moitinhoの謝辞を保持してください |
 | 実行時に Overpass API 経由で取得する水面オーバーレイデータ | オプションの川・湖・池レイヤー向けに OpenStreetMap の内陸水域データから生成した点群。海水面のタイルは `https://osmdata.openstreetmap.de/data/water-polygons.html` を元にしています | [OpenStreetMap](https://www.openstreetmap.org/)、[Overpass API](https://overpass-api.de/)、[OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) |
@@ -779,7 +782,7 @@ Windows では、Windows セキュリティにより Python 拡張モジュー�
 * **NASA** と、その関連チームおよびサービスに感謝します。月ホバー画像には **NASA Scientific Visualization Studio** の Dial-A-Moon、太陽ホバー画像には **NASA/SDO と AIA、EVE、HMI science teams**、AKARI マップのミラーには **NASA LAMBDA** を利用しています。NASA SVS コンテンツは特記がない限りパブリックドメインです。太陽画像の指定クレジットは「Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.」です。
 * 人工衛星オーバーレイで使う軌道要素データは、**ISS** については **wheretheiss.at** を優先し、失敗時は **CelesTrak** を fallback として利用します。**JWST** / **Voyager 1** / **Voyager 2** / **Parker** / **Europa Clipper** / **Lucy** / **Psyche** / **JUICE** / **Solar Orbiter** / **BepiColombo** は **JPL Horizons** の observer ephemeris を利用します。
 * JPL 天体検索は **JPL Horizons** と **JPL Small-Body Database** を使って天体名の解決と observer ephemeris の取得を行います。検索結果やエフェメリスの利用条件・注意事項は各 JPL / JPL SSD サイトを参照してください。
-* `--place` による地名・駅名検索は公開の **OpenStreetMap Nominatim** サービスを使っており、Nominatim の利用ポリシーの対象です。
+* 観測地点や表示対象の地名・駅名検索は公開の **OpenStreetMap Nominatim** サービスを使っており、Nominatim の利用ポリシーの対象です。
 * `auto` による IP ベースの現在地取得は **ip-api.com** を使っており、ip-api.com の利用条件 / プライバシーポリシーの対象です。非商用利用の制限と 1 分あたり 45 リクエストの上限があります。
 * 川・湖・池の水面オーバーレイデータと Road Lights の道路オーバーレイデータは、**OpenStreetMap** のデータを **Overpass API** 経由で取得したもので、**OpenStreetMap contributors** に帰属し、**ODbL 1.0** の下で提供されます。
 * 海水面のタイルは [OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) を元にしており、このデータセットの **OpenStreetMap** 帰属 / **ODbL 1.0** 条件に従います。
