@@ -926,9 +926,9 @@ def add_overlay_arguments(
         "-u",
         "--urban-outline-opacity",
         type=float,
-        default=0.2,
+        default=0.3,
         help=(
-            "Opacity of the urban outline overlay (0.0 - 1.0, default: 0.2). "
+            "Opacity of the urban outline overlay (0.0 - 1.0, default: %(default)s). "
             "Set to 0.0 to disable urban outline rendering at startup."
         ),
     )
@@ -1474,9 +1474,9 @@ def add_render_arguments(
     parser.add_argument(
         "--urban-outline-opacity",
         type=float,
-        default=0.2,
+        default=0.3,
         help=(
-            "Opacity of the urban outline overlay (0.0 - 1.0, default: 0.2). "
+            "Opacity of the urban outline overlay (0.0 - 1.0, default: %(default)s). "
             "Set to 0.0 to disable urban outline rendering at startup."
         ),
     )

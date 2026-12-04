@@ -9,7 +9,7 @@
 | `--ridge-glow-opacity OPACITY` | Opacity of the ridge glow layer derived from the night-light profile (0.0–1.0). Use 0.0 to disable ridge glow rendering for that run. | `0.08` |
 | `--road-light-opacity OPACITY` | Opacity of the OSM road lights layer (0.0–1.0). Use 0.0 to disable road light rendering for that run. | `0.12` |
 | `--road-light-max-candidates N` | Keep at most `N` road `way` candidates before expensive processing. Use `0` to disable the layer. | `5000` |
-| `-u`, `--urban-outline-opacity OPACITY` | Opacity of the urban outline overlay (0.0–1.0). Use 0.0 to disable it for that run. | `0.2` |
+| `-u`, `--urban-outline-opacity OPACITY` | Opacity of the urban outline overlay (0.0–1.0). Use 0.0 to disable it for that run. | `0.3` |
 | `-r`, `--urban-outline-radius-km RADIUS_KM` | Fetch and render urban-outline buildings within this radius from the observer location. | `2.5` |
 | `--urban-outline-wall-radius-km RADIUS_KM` | Maximum distance for PLATEAU and Overture Maps building walls. Use `0` to disable walls; the urban-outline radius limits the effective distance. Also available for still-image export. | `0.5` |
 | `--urban-outline-skyscraper-radius-km RADIUS_KM` | Outer radius of the far-range skyscraper helper layer. Use `0` to disable skyscraper-tile lookup; otherwise the value must be at least `--urban-outline-radius-km`. | `60.0` |
