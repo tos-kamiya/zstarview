@@ -74,7 +74,7 @@ def test_startup_dialog_wall_radius_is_restored_and_applied() -> None:
 @pytest.mark.parametrize(
     ("saved_value", "expected"),
     [
-        (None, "holes,2"),
+        (None, "holes,3"),
         (("cutout", 16, 1.0), "cutout,16"),
         (["cutout", 24, 1.0], "cutout,24"),
         (("holes", 6, 1.0), "holes,6"),
@@ -90,7 +90,7 @@ def test_startup_dialog_cloud_mark_profile_can_be_validated(saved_value, expecte
 
     dialog.reset_to_defaults()
     selected = dialog.selected_profile()
-    assert selected["cloud_stripe"] == "holes,2"
+    assert selected["cloud_stripe"] == "holes,3"
     dialog._validate_profile(selected)
 
 

@@ -21,7 +21,7 @@ CLOUD_VOXEL_CUTOUT_COUNT = 16
 # fixed in alt/az.  The radius is in pixels of the 513x513
 # reference surface, so the hole size on screen does not change with the
 # field of view.
-CLOUD_VOXEL_HOLE_RADIUS_PX = 2
+CLOUD_VOXEL_HOLE_RADIUS_PX = 3
 CLOUD_VOXEL_HOLE_COUNT = 126
 
 CLOUD_VOXEL_MARK_HOLES = "holes"

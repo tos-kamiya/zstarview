@@ -29,7 +29,7 @@ def test_wall_radius_option_defaults_to_500_m(monkeypatch) -> None:
 def test_parse_args_cloud_stripe_default(monkeypatch) -> None:
     monkeypatch.setattr("sys.argv", ["zstarview"])
     args = parse_args()
-    assert args.cloud_stripe == ("holes", 2, 1.0)
+    assert args.cloud_stripe == ("holes", 3, 1.0)
 
 
 def test_parse_args_cloud_opacity_default(monkeypatch) -> None:
@@ -60,7 +60,7 @@ def test_parse_args_cloud_stripe_accepts_cutout_count(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [("holes", ("holes", 2, 1.0)), ("holes,6", ("holes", 6, 1.0)), ("HOLES,0", ("holes", 0, 1.0))],
+    [("holes", ("holes", 3, 1.0)), ("holes,6", ("holes", 6, 1.0)), ("HOLES,0", ("holes", 0, 1.0))],
 )
 def test_parse_args_cloud_stripe_accepts_holes(monkeypatch, value, expected) -> None:
     monkeypatch.setattr("sys.argv", ["zstarview", "--cloud-stripe", value])
