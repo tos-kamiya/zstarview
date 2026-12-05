@@ -4,6 +4,7 @@ dev-samples/*
 node_modules/
 .serena/
 dist/
+/dist-src/
 raw-data/
 .codex/
 package.json

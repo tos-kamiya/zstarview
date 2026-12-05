@@ -29,6 +29,14 @@
   import sorting, then run `uv run -p .venv/bin/python ruff check src/zstarview tests` to catch any
   residual import-related errors such as `E402` in path-hacked scripts.
 
+## Publishing to PyPI
+
+1. Run `hatch build` to create the wheel and source distribution in `dist/`.
+2. Create `dist-src/` if needed and move the generated `.tar.gz` from
+   `dist/` to `dist-src/` before publishing. Keep the wheel in `dist/`.
+3. Run `hatch publish dist/zstarview-<version>-py3-none-any.whl` with the
+   release version to upload only that wheel to PyPI.
+
 ## Coding Style & Naming Conventions
 - Python 3.11+. Follow PEP 8 with 4‑space indentation; add type hints where practical.
 - Names: modules/files `snake_case.py`; functions/variables `snake_case`; classes `CamelCase`; constants `UPPER_SNAKE`.
