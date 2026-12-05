@@ -1,5 +1,11 @@
 # zstarview Release Notes
 
+## 2.5.2
+
+- Increase the default opacity of urban outlines from 0.2 to 0.3.
+- Increase the default cloud opacity from 0.175 to 0.20 and enlarge
+  the cutouts in the cloud voxel display.
+
 ## 2.5.1
 
 - Startup and image-export search errors tell a search with no match
