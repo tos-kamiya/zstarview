@@ -19,7 +19,7 @@
     <img alt="Python 3.11-3.14" src="https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white" />
   </a>
 </p>
-<p align="center"><sub>🎉 2026年10月6日に60Kダウンロードを達成しました！</sub></p>
+<p align="center"><sub>🎉 2026年12月6日に70Kダウンロードを達成しました！</sub></p>
 
 <p align="center">
   <img src="docs/images/screenshot1.png" alt="松江駅から北の地平線付近を見た全天の眺め。恒星、惑星、雲、建物、そして地面の下に透けて見える地球の裏側" width="600" />
