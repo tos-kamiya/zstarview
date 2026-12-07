@@ -862,6 +862,7 @@ def export_replay_sequence(args: Any) -> int:
         user_options=user_options,
         runtime_options=runtime,
         theme=theme,
+        stars_over_clouds=bool(getattr(args, "stars_over_clouds", False)),
     )
     compositor = _build_compositor()
     # Load only the ephemeris inside the selected cache root. The global

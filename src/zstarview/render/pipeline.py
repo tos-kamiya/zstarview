@@ -244,6 +244,7 @@ def render_base_scene_into_painter(
     draw_planets: bool = True,
     draw_asterisms: bool = True,
     terrain_foreground_image: QImage | None = None,
+    draw_deferred_cloud_layers: bool = True,
 ) -> None:
     from . import zstarview_pipeline
 
@@ -263,6 +264,33 @@ def render_base_scene_into_painter(
         draw_planets=draw_planets,
         draw_asterisms=draw_asterisms,
         terrain_foreground_image=terrain_foreground_image,
+        draw_deferred_cloud_layers=draw_deferred_cloud_layers,
+    )
+
+
+def render_deferred_cloud_layers_into_painter(
+    painter: QPainter,
+    *,
+    frame: FrameContext,
+    scene: RenderSceneData,
+    style: RenderStyle,
+    hud: RenderHudState,
+    compositor: SkyCompositorCache,
+    terrain_foreground_image: QImage | None = None,
+    draw_direction_labels: bool = True,
+) -> None:
+    """Draw the clouds, guides and terrain foreground over stars and planets."""
+    from . import zstarview_pipeline
+
+    zstarview_pipeline.render_deferred_cloud_layers_into_painter(
+        painter,
+        frame=frame,
+        scene=scene,
+        style=style,
+        hud=hud,
+        compositor=compositor,
+        terrain_foreground_image=terrain_foreground_image,
+        draw_direction_labels=draw_direction_labels,
     )
 
 

@@ -60,7 +60,7 @@ right now or at any other moment.
 **Atmospheric and man-made overlays:**
 
 - **Sky Color**: the sky-color disc is generated dynamically from a spherical-atmosphere scattering model that combines Rayleigh scattering and Mie scattering. It responds to the Sun's position and observing conditions.
-- **Clouds**: real-time Himawari/GOES satellite data are downloaded and rendered as satellite-pixel voxels by default. In the Europe band, the experimental `--geo-satellite true` option uses MET Norway imagery.
+- **Clouds**: real-time Himawari/GOES satellite data are downloaded and rendered as satellite-pixel voxels by default. In the Europe band, the experimental `--geo-satellite true` option uses MET Norway imagery. Clouds are drawn over stars and planets so that they dim the bodies behind them; while the mouse cursor is inside the window, stars and planets are drawn in front of the clouds instead.
 - **Tropical cyclones**: active hurricanes / typhoons from a public ArcGIS `Active_Hurricanes_v1` FeatureServer can be shown as small markers with projected current-position tracking and a distance cutoff.
 - **Artificial satellites**: ISS, JWST, Voyager 1, Voyager 2, Parker, Europa Clipper, Lucy, Psyche, JUICE, Solar Orbiter, and BepiColombo can be drawn as small rose-pink markers between the planet and aircraft layers.
 - **Aircraft**: the optional OpenSky-based nearby-aircraft overlay is disabled by default. Enable it explicitly with a positive `-a` / `--aircraft-opacity` value; when enabled, aircraft are drawn as rose-pink predicted-motion polylines.

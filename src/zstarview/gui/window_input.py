@@ -184,6 +184,9 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
             event.accept()
             return
         self.state.mouse_pos = event.pos()
+        # Covers a cursor already inside when the window appeared; the hover
+        # repaint below redraws with stars in front of the clouds.
+        self.state.cursor_inside_window = True
         self._note_landscape_cursor_motion()
         if not self._hover_repaint_timer.isActive():
             self._hover_repaint_timer.start()

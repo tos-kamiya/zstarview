@@ -114,6 +114,10 @@ class RenderStyle:
     asterism_opacity: float | None = None
     sky_disc_alpha: float = 0.15
     opaque_background: bool | None = None
+    # True draws the voxel clouds over stars and planets (and the terrain
+    # foreground over the clouds), so clouds dim the bodies behind them.
+    # False keeps every star and planet in front of the clouds.
+    clouds_in_front_of_stars: bool = False
 
 
 @dataclass(frozen=True)

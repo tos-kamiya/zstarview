@@ -760,6 +760,7 @@ def add_overlay_arguments(
     *,
     include_meteor_trails: bool = True,
     include_wall_radius: bool = True,
+    include_stars_over_clouds: bool = False,
 ) -> None:
     """Add overlay-related rendering arguments."""
     parser.add_argument(
@@ -786,6 +787,19 @@ def add_overlay_arguments(
             "A value of 0 disables the marks."
         ),
     )
+    if include_stars_over_clouds:
+        parser.add_argument(
+            "--stars-over-clouds",
+            type=_parse_bool,
+            default=False,
+            metavar="true|false",
+            help=(
+                "Draw stars and planets in front of the clouds (true), as the "
+                "viewer does while the cursor is inside the window, or draw the "
+                "clouds over them so that the clouds dim them by the cloud "
+                "opacity (false, default)."
+            ),
+        )
     parser.add_argument(
         "-P",
         "--precipitation-opacity",
@@ -1145,6 +1159,7 @@ def _organize_cli_help_groups(
             "--cloud-opacity",
             "--geo-satellite",
             "--cloud-stripe",
+            "--stars-over-clouds",
             "--precipitation-opacity",
             "--tropical-cyclone-opacity",
             "--aircraft-opacity",
@@ -1225,6 +1240,7 @@ def add_export_image_arguments(parser: argparse.ArgumentParser) -> None:
     add_overlay_arguments(
         atmosphere_group,
         include_meteor_trails=True,
+        include_stars_over_clouds=True,
     )
     add_geo_satellite_argument(export_group)
     add_general_arguments(

@@ -216,6 +216,12 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
             self._render_cache_stamp(self.state.water_overlay_dots),
             self._render_cache_stamp(self.water_overlay_state.polylines),
             tuple(self.state.precipitation_columns or ()),
+            # Cloud order: clouds over stars unless the cursor is inside.
+            (
+                not bool(getattr(self.state, "cursor_inside_window", False))
+                if include_sky_layers
+                else None
+            ),
         ]
         if include_fast_overlays:
             cyclone_state = self.tropical_cyclone_state
@@ -313,6 +319,13 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
                 self, self.state.celestial_data
             ),
             self._render_cache_stamp(self.state.dynamic_planets),
+            # The Moon image is drawn into the present frame when the planet
+            # bodies sit under the clouds (cursor outside the window).
+            (
+                self._render_cache_stamp(self.state.moon_hover_image)
+                if not bool(getattr(self.state, "cursor_inside_window", False))
+                else None
+            ),
             str(self.sky_disc_altaz_rings),
             str(self.sky_disc_altaz_rings_hover),
             round(float(self.satellite_opacity), 3),

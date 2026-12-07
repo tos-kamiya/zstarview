@@ -158,6 +158,7 @@ def _build_render_style(
     user_options: SkyWindowUserOptions,
     runtime_options: SkyWindowRuntimeOptions,
     theme: ThemeStyle,
+    stars_over_clouds: bool = False,
 ) -> RenderStyle:
     show_dso = catalogs.dso_catalog_np is not None
     if user_options.show_dso_initial is not None:
@@ -213,4 +214,5 @@ def _build_render_style(
         meteor_opacity=float(user_options.meteor_trails_opacity),
         meteor_max_candidates=int(user_options.meteor_trails_max_candidates),
         star_render_expected_width=int(runtime_options.star_render_expected_width),
+        clouds_in_front_of_stars=not bool(stars_over_clouds),
     )

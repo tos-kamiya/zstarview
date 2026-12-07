@@ -41,6 +41,7 @@ def render_base_scene_into_painter(
     draw_planets: bool = True,
     draw_asterisms: bool = True,
     terrain_foreground_image: QImage | None = None,
+    draw_deferred_cloud_layers: bool = True,
 ) -> None:
     """Render the regular scenic base scene.
 
@@ -48,6 +49,12 @@ def render_base_scene_into_painter(
     image produced by :func:`render_terrain_foreground_into_painter` for the
     same frame; it replaces drawing those layers here so callers can cache
     them independently of the sky layers.
+
+    When ``style.clouds_in_front_of_stars`` is true, the clouds and the
+    terrain foreground move after the stars and planets.  Callers that draw
+    stars and planets separately pass ``draw_deferred_cloud_layers=False``
+    and call :func:`render_deferred_cloud_layers_into_painter` themselves
+    after those layers.
     """
     win_w, win_h = int(frame.viewport_rect.width()), int(frame.viewport_rect.height())
     star_surface_size = shared.compute_star_render_surface_size(
@@ -78,6 +85,9 @@ def render_base_scene_into_painter(
         if hud.viewport_interaction_mode
         else style
     )
+    defer_clouds = bool(style.clouds_in_front_of_stars)
+    if defer_clouds:
+        sky_cloud_style = replace(sky_cloud_style, cloud_disc_alpha=0.0)
     _draw_sky_cloud_layers(
         painter,
         geometry=frame.geometry,
@@ -116,19 +126,14 @@ def render_base_scene_into_painter(
                 sample_count=TIME_OF_DAY_MARKER_SKY_SAMPLE_COUNT,
             ),
         )
-    shared._draw_guide_layer(
-        painter,
-        geometry=frame.geometry,
-        viewport_rect=frame.viewport_rect,
-        viewer=frame.viewer,
-        style=style,
-        draw_direction_labels=draw_direction_labels,
-        landscape_mode=(
-            shared._landscape_mode(hud)
-            and shared._landscape_annotation_opacity(hud) <= 0.0
-        ),
-        opacity=shared._landscape_annotation_opacity(hud),
-    )
+    if not defer_clouds or hud.viewport_interaction_mode:
+        _draw_guide_layer(
+            painter,
+            frame=frame,
+            style=style,
+            hud=hud,
+            draw_direction_labels=draw_direction_labels,
+        )
     if hud.viewport_interaction_mode:
         _draw_viewport_interaction_layers(
             painter,
@@ -158,6 +163,7 @@ def render_base_scene_into_painter(
         draw_asterisms=draw_asterisms,
         landscape_annotation_opacity=shared._landscape_annotation_opacity(hud),
         terrain_foreground_image=terrain_foreground_image,
+        draw_terrain_foreground=not defer_clouds,
     )
     if draw_stars:
         shared._draw_star_layer(
@@ -181,6 +187,17 @@ def render_base_scene_into_painter(
             outline_bright_bodies=str(style.bright_bodies_mode) == "outline",
             dark_contrast_enabled=float(style.sky_disc_alpha) > 0.0,
             label_candidates=local_label_candidates,
+        )
+    if defer_clouds and draw_deferred_cloud_layers:
+        render_deferred_cloud_layers_into_painter(
+            painter,
+            frame=frame,
+            scene=scene,
+            style=style,
+            hud=hud,
+            compositor=compositor,
+            terrain_foreground_image=terrain_foreground_image,
+            draw_direction_labels=draw_direction_labels,
         )
     if draw_labels:
         painter.save()
@@ -375,6 +392,48 @@ def _draw_sky_cloud_layers(
             "off" if landscape_mode else str(style.sky_disc_altaz_rings)
         ),
     )
+    _draw_cloud_voxel_layer(
+        painter,
+        geometry=geometry,
+        scene=scene,
+        viewer=viewer,
+        cloud_alpha=float(style.cloud_disc_alpha),
+        compositor=compositor,
+    )
+
+
+def _draw_guide_layer(
+    painter: QPainter,
+    *,
+    frame: FrameContext,
+    style: RenderStyle,
+    hud: RenderHudState,
+    draw_direction_labels: bool,
+) -> None:
+    shared._draw_guide_layer(
+        painter,
+        geometry=frame.geometry,
+        viewport_rect=frame.viewport_rect,
+        viewer=frame.viewer,
+        style=style,
+        draw_direction_labels=draw_direction_labels,
+        landscape_mode=(
+            shared._landscape_mode(hud)
+            and shared._landscape_annotation_opacity(hud) <= 0.0
+        ),
+        opacity=shared._landscape_annotation_opacity(hud),
+    )
+
+
+def _draw_cloud_voxel_layer(
+    painter: QPainter,
+    *,
+    geometry: ScreenGeometry,
+    scene: RenderSceneData,
+    viewer: ViewerData,
+    cloud_alpha: float,
+    compositor: SkyCompositorCache,
+) -> None:
     compositor.draw_cloud_voxel_overlay(
         painter,
         geometry=geometry,
@@ -384,8 +443,63 @@ def _draw_sky_cloud_layers(
             content_fov_deg=viewer.content_fov_deg,
         ),
         cloud_rgba=scene.cloud_voxel_image,
-        cloud_alpha=float(style.cloud_disc_alpha),
+        cloud_alpha=float(cloud_alpha),
     )
+
+
+def render_deferred_cloud_layers_into_painter(
+    painter: QPainter,
+    *,
+    frame: FrameContext,
+    scene: RenderSceneData,
+    style: RenderStyle,
+    hud: RenderHudState,
+    compositor: SkyCompositorCache,
+    terrain_foreground_image: QImage | None = None,
+    draw_direction_labels: bool = True,
+) -> None:
+    """Draw the clouds over stars and planets, then guides and terrain.
+
+    Used when ``style.clouds_in_front_of_stars`` is true.  The clouds use the
+    same SourceOver compositing as the in-front-of-sky order, so a cloud dims
+    the stars and planets behind it by its displayed opacity.  The guide
+    annotations (direction labels, grid, zenith and pole markers) stay above
+    the clouds, as in the other order.
+    """
+    if hud.viewport_interaction_mode:
+        return
+    simplified_view_active = shared._simplified_view_active(hud)
+    if not simplified_view_active:
+        _draw_cloud_voxel_layer(
+            painter,
+            geometry=frame.geometry,
+            scene=scene,
+            viewer=frame.viewer,
+            cloud_alpha=float(style.cloud_disc_alpha),
+            compositor=compositor,
+        )
+    _draw_guide_layer(
+        painter,
+        frame=frame,
+        style=style,
+        hud=hud,
+        draw_direction_labels=draw_direction_labels,
+    )
+    if terrain_foreground_image is not None:
+        painter.drawImage(0, 0, terrain_foreground_image)
+    else:
+        _draw_terrain_foreground_layers(
+            painter,
+            geometry=frame.geometry,
+            scene=scene,
+            viewer=frame.viewer,
+            style=style,
+            simplified_view_active=simplified_view_active,
+            line_width_scale=shared.compute_star_render_upscale_factor(
+                frame.geometry.radius * 2,
+                style.star_render_expected_width,
+            ),
+        )
 
 
 def _draw_terrain_layers(
@@ -403,6 +517,7 @@ def _draw_terrain_layers(
     draw_asterisms: bool = True,
     landscape_annotation_opacity: float = 1.0,
     terrain_foreground_image: QImage | None = None,
+    draw_terrain_foreground: bool = True,
 ) -> None:
     content_fov_deg = float(viewer.content_fov_deg)
     line_width_scale = shared.compute_star_render_upscale_factor(
@@ -461,6 +576,8 @@ def _draw_terrain_layers(
             theme=style.theme,
         )
         painter.restore()
+    if not draw_terrain_foreground:
+        return
     if terrain_foreground_image is not None:
         painter.drawImage(0, 0, terrain_foreground_image)
     else:

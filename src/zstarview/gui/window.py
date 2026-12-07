@@ -360,13 +360,23 @@ class SkyWindowCoreMixin(
         self._landscape_last_cursor_motion_at = time.monotonic()
         if hasattr(self, "_landscape_fade_timer"):
             self._update_landscape_annotation_fade()
+        self._set_cursor_inside_window(True)
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:
         self._landscape_cursor_inside = False
         if hasattr(self, "_landscape_fade_timer"):
             self._landscape_fade_last_tick = time.monotonic()
+        self._set_cursor_inside_window(False)
         super().leaveEvent(event)
+
+    def _set_cursor_inside_window(self, inside: bool) -> None:
+        """Switch the cloud/star order when the cursor enters or leaves."""
+        state = getattr(self, "state", None)
+        if state is None or bool(state.cursor_inside_window) == bool(inside):
+            return
+        state.cursor_inside_window = bool(inside)
+        self.request_client_update()
 
     def __init__(
         self,

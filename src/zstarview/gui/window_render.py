@@ -28,6 +28,7 @@ from ..render.pipeline import (
     RenderStyle,
     compute_star_render_surface_size,
     render_base_scene_into_painter,
+    render_deferred_cloud_layers_into_painter,
     render_dynamic_overlay_layers_into_painter,
     render_hud_overlay_into_painter,
     render_terrain_foreground_into_painter,
@@ -176,35 +177,39 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         render_inputs: RenderInputs,
     ) -> QImage:
         base_label_candidates: list[dict[str, object]] = []
+        clouds_in_front = bool(render_inputs.style.clouds_in_front_of_stars)
+        # Each cloud order keeps its own base/present cache, so moving the
+        # cursor into or out of the window switches without re-rendering.
+        cache_suffix = "_clouds_front" if clouds_in_front else ""
+        # Terrain, water, roads, precipitation and buildings do not depend
+        # on the sky disc or clouds; cache them separately so sky-disc and
+        # cloud refreshes only redraw the sky layers.
+        terrain_foreground_image = SkyWindowRenderMixin._render_cached_image(
+            self,
+            image_size=self.client_size(),
+            frame_key=(
+                "terrain-foreground",
+                self._render_frame_cache_key(
+                    frame=frame,
+                    celestial_data=render_inputs.scene.celestial_data,
+                    include_fast_overlays=False,
+                    include_sky_layers=False,
+                ),
+            ),
+            render_fn=lambda foreground_painter: (
+                render_terrain_foreground_into_painter(
+                    foreground_painter,
+                    frame=frame,
+                    scene=render_inputs.scene,
+                    style=render_inputs.style,
+                    hud=render_inputs.hud,
+                )
+            ),
+            cache_key_attr="_terrain_foreground_cache_key",
+            cache_image_attr="_terrain_foreground_cache_image",
+        )
 
         def render_base_frame(frame_painter: QPainter) -> None:
-            # Terrain, water, roads, precipitation and buildings do not depend
-            # on the sky disc or clouds; cache them separately so sky-disc and
-            # cloud refreshes only redraw the sky layers.
-            terrain_foreground_image = SkyWindowRenderMixin._render_cached_image(
-                self,
-                image_size=self.client_size(),
-                frame_key=(
-                    "terrain-foreground",
-                    self._render_frame_cache_key(
-                        frame=frame,
-                        celestial_data=render_inputs.scene.celestial_data,
-                        include_fast_overlays=False,
-                        include_sky_layers=False,
-                    ),
-                ),
-                render_fn=lambda foreground_painter: (
-                    render_terrain_foreground_into_painter(
-                        foreground_painter,
-                        frame=frame,
-                        scene=render_inputs.scene,
-                        style=render_inputs.style,
-                        hud=render_inputs.hud,
-                    )
-                ),
-                cache_key_attr="_terrain_foreground_cache_key",
-                cache_image_attr="_terrain_foreground_cache_image",
-            )
             render_base_scene_into_painter(
                 frame_painter,
                 frame=frame,
@@ -218,15 +223,19 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 draw_planets=False,
                 draw_asterisms=False,
                 terrain_foreground_image=terrain_foreground_image,
+                draw_deferred_cloud_layers=False,
             )
+            self.__dict__[
+                "_cached_base_label_candidates" + cache_suffix
+            ] = list(base_label_candidates)
             self._cached_base_label_candidates = list(base_label_candidates)
 
         base_frame_image = SkyWindowRenderMixin._render_cached_frame_image(
             self,
             frame_key=base_frame_key,
             render_fn=render_base_frame,
-            cache_key_attr="_frame_cache_key",
-            cache_image_attr="_frame_cache_image",
+            cache_key_attr="_frame_cache_key" + cache_suffix,
+            cache_image_attr="_frame_cache_image" + cache_suffix,
         )
         star_surface_image: QImage | None = None
         split_bright_stars = float(render_inputs.style.sky_disc_alpha) > 0.0
@@ -236,7 +245,9 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             render_inputs=render_inputs,
             faint_only=split_bright_stars,
         )
-        cached_base_label_candidates = self._cached_base_label_candidates
+        cached_base_label_candidates = self.__dict__.get(
+            "_cached_base_label_candidates" + cache_suffix, []
+        )
         present_label_candidates: list[dict[str, object]] = []
         present_frame_key = SkyWindowRenderMixin._compute_present_frame_cache_key(
             self,
@@ -254,6 +265,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 render_inputs=render_inputs,
                 star_surface_image=star_surface_image,
                 star_surface_is_faint=split_bright_stars,
+                terrain_foreground_image=terrain_foreground_image,
             )
             self._cached_present_label_candidates = list(present_label_candidates)
 
@@ -261,8 +273,8 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             self,
             frame_key=present_frame_key,
             render_fn=render_present_frame,
-            cache_key_attr="_present_frame_cache_key",
-            cache_image_attr="_present_frame_cache_image",
+            cache_key_attr="_present_frame_cache_key" + cache_suffix,
+            cache_image_attr="_present_frame_cache_image" + cache_suffix,
         )
 
     def _render_cached_star_surface_image(
@@ -455,6 +467,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         render_inputs: RenderInputs,
         star_surface_image: QImage | None = None,
         star_surface_is_faint: bool = False,
+        terrain_foreground_image: QImage | None = None,
     ) -> None:
         frame_painter.drawImage(0, 0, base_frame_image)
         label_candidates: list[dict[str, object]] = list(base_label_candidates or [])
@@ -521,8 +534,22 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 float(render_inputs.style.sky_disc_alpha) > 0.0
             ),
             label_candidates=label_candidates,
-            draw_markers=False,
+            # With clouds in front, the bodies go under the clouds here and
+            # the volatile layer skips them; the cursor is outside the window,
+            # so no hover state changes them.
+            draw_markers=bool(render_inputs.style.clouds_in_front_of_stars),
+            external_moon_image=self.state.moon_hover_image,
         )
+        if bool(render_inputs.style.clouds_in_front_of_stars):
+            render_deferred_cloud_layers_into_painter(
+                frame_painter,
+                frame=frame,
+                scene=render_inputs.scene,
+                style=render_inputs.style,
+                hud=render_inputs.hud,
+                compositor=self._compositor,
+                terrain_foreground_image=terrain_foreground_image,
+            )
         if (
             not bool(getattr(render_inputs.hud, "landscape_mode", False))
             and
@@ -616,23 +643,27 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 twinkle_targets=self.state.twinkle_targets,
                 fast_mode=bool(self.state.viewport_interaction_mode),
             )
-        shared_pipeline._draw_planet_layer(
-            painter,
-            geometry=frame.geometry,
-            scene=render_inputs.scene,
-            viewer=frame.viewer,
-            style=render_inputs.style,
-            outline_bright_bodies=(
-                str(render_inputs.style.bright_bodies_mode) == "outline"
-            ),
-            dark_contrast_enabled=(
-                float(render_inputs.style.sky_disc_alpha) > 0.0
-            ),
-            label_candidates=[],
-            draw_labels=False,
-            suppress_moon_marker=suppress_moon_marker,
-            external_moon_image=self.state.moon_hover_image,
-        )
+        planets_in_present_frame = bool(
+            render_inputs.style.clouds_in_front_of_stars
+        ) and not bool(self.state.viewport_interaction_mode)
+        if not planets_in_present_frame:
+            shared_pipeline._draw_planet_layer(
+                painter,
+                geometry=frame.geometry,
+                scene=render_inputs.scene,
+                viewer=frame.viewer,
+                style=render_inputs.style,
+                outline_bright_bodies=(
+                    str(render_inputs.style.bright_bodies_mode) == "outline"
+                ),
+                dark_contrast_enabled=(
+                    float(render_inputs.style.sky_disc_alpha) > 0.0
+                ),
+                label_candidates=[],
+                draw_labels=False,
+                suppress_moon_marker=suppress_moon_marker,
+                external_moon_image=self.state.moon_hover_image,
+            )
         render_hud_overlay_into_painter(
             painter,
             frame=frame,
@@ -838,6 +869,10 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             tropical_cyclone_opacity=float(settings.tropical_cyclone_opacity),
             show_tropical_cyclone_overlay=bool(settings.show_tropical_cyclone_overlay),
             star_render_expected_width=int(settings.star_render_expected_width),
+            # Clouds cover the stars unless the cursor is inside the window.
+            clouds_in_front_of_stars=not bool(
+                getattr(self.state, "cursor_inside_window", False)
+            ),
         )
 
     def _resolve_overlay_info_bottom_left(self, mouse_pos: QPoint | None) -> bool:

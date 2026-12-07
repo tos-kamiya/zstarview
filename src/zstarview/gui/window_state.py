@@ -44,6 +44,9 @@ class SkyWindowState:
     default_display_mode: str = "normal"
     current_display_mode: str = "normal"
     mouse_pos: QPoint | None = None
+    # True while the cursor is inside the window; stars are then drawn in
+    # front of the clouds instead of behind them.
+    cursor_inside_window: bool = False
     overlay_info_bottom_left: bool = False
     jump_highlight_name: str | None = None
     jump_highlight_altaz: ViewCenterAltAz | None = None

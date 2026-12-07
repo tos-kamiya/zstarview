@@ -869,6 +869,7 @@ def _run_export(args: Any) -> None:
         user_options=user_options,
         runtime_options=runtime_options,
         theme=theme,
+        stars_over_clouds=bool(getattr(args, "stars_over_clouds", False)),
     )
     if cloud_voxel_failed:
         style = replace(style, cloud_disc_alpha=0.0)
