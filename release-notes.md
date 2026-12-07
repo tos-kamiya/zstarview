@@ -1,5 +1,20 @@
 # zstarview Release Notes
 
+## 2.5.3
+
+- Clouds are drawn in front of stars, planets, and asterism lines and
+  dim them, so cloudy skies stand out at night. While the mouse cursor
+  is inside the viewer window, stars and planets are drawn in front of
+  the clouds as before. Direction labels, object labels, and overlays
+  stay in front of the clouds.
+- `zstarview-export-image` and `zstarview-export-replay` draw clouds in
+  front by default; add `--stars-over-clouds true` to draw stars and
+  planets in front instead.
+- Clouds are more opaque at night, up to 1.5 times the cloud opacity
+  after the Sun is 9 degrees below the horizon. Stars behind thick
+  cloud keep about 70% of their brightness with the default settings.
+- Decrease the default sky-color disc opacity from 0.30 to 0.27.
+
 ## 2.5.2
 
 - Increase the default opacity of urban outlines from 0.2 to 0.3.
