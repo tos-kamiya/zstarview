@@ -8,6 +8,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QImage, QPainter
 
+from ..cloud_voxel_style import cloud_display_opacity, cloud_star_dimming
 from ..gui.composite import SkyCompositorCache
 from ..night_lights import night_light_strength_factor
 from ..road_night_lights import road_night_light_lamp_strength_factor
@@ -433,7 +434,12 @@ def _draw_cloud_voxel_layer(
     viewer: ViewerData,
     cloud_alpha: float,
     compositor: SkyCompositorCache,
+    in_front_of_stars: bool = False,
 ) -> None:
+    if float(cloud_alpha) <= 0.0:
+        return
+    sun_alt_deg = shared._sun_alt_deg(scene.celestial_data)
+    display_opacity = cloud_display_opacity(float(cloud_alpha), sun_alt_deg)
     compositor.draw_cloud_voxel_overlay(
         painter,
         geometry=geometry,
@@ -443,7 +449,12 @@ def _draw_cloud_voxel_layer(
             content_fov_deg=viewer.content_fov_deg,
         ),
         cloud_rgba=scene.cloud_voxel_image,
-        cloud_alpha=float(cloud_alpha),
+        cloud_alpha=display_opacity,
+        star_dimming=(
+            cloud_star_dimming(float(cloud_alpha))
+            if in_front_of_stars
+            else None
+        ),
     )
 
 
@@ -477,6 +488,7 @@ def render_deferred_cloud_layers_into_painter(
             viewer=frame.viewer,
             cloud_alpha=float(style.cloud_disc_alpha),
             compositor=compositor,
+            in_front_of_stars=True,
         )
     _draw_guide_layer(
         painter,

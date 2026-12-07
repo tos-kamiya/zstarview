@@ -12,6 +12,18 @@ import numpy as np
 # Ambient night cloud color at full cloud amount, in normalized RGB.
 CLOUD_VOXEL_NIGHT_COLOR_RGB = (0.36, 0.385, 0.44)
 
+# Night multiplier for the displayed cloud opacity.  The factor rises
+# smoothly from 1 at sun altitude -4 degrees to this value at -9 degrees and
+# below, following the night-light transition, so dark night clouds remain
+# visible and dim the stars behind them more than in daylight.
+CLOUD_NIGHT_OPACITY_MULTIPLIER = 1.5
+
+# Clouds drawn in front of stars darken the stars and planets behind them by
+# the cloud alpha times ``--cloud-opacity`` times this multiplier, day and
+# night alike and independently of the cloud brightness.  With the default
+# opacity 0.20 the strength is 0.30, so stars behind thick cloud keep 70%.
+CLOUD_STAR_DIMMING_MULTIPLIER = 1.5
+
 # Voxel cloud images use a 513x513 source surface (256px radius).
 CLOUD_VOXEL_CUTOUT_REFERENCE_SIZE = 513
 CLOUD_VOXEL_CUTOUT_WIDTH_PX = 1
@@ -48,6 +60,24 @@ class CloudVoxelMarkStyle:
 
 
 DEFAULT_CLOUD_VOXEL_MARK_STYLE = CloudVoxelMarkStyle()
+
+
+def cloud_display_opacity(base_opacity: float, sun_alt_deg: float | None) -> float:
+    """Return the displayed cloud opacity, raised at night and kept in [0, 1]."""
+    from .night_lights import night_light_strength_factor
+
+    opacity = min(1.0, max(0.0, float(base_opacity)))
+    if opacity <= 0.0 or sun_alt_deg is None or not math.isfinite(sun_alt_deg):
+        return opacity
+    night = night_light_strength_factor(float(sun_alt_deg))
+    multiplier = 1.0 + (CLOUD_NIGHT_OPACITY_MULTIPLIER - 1.0) * night
+    return min(1.0, opacity * multiplier)
+
+
+def cloud_star_dimming(base_opacity: float) -> float:
+    """Return how strongly front clouds darken the stars behind them."""
+    opacity = min(1.0, max(0.0, float(base_opacity)))
+    return min(1.0, opacity * CLOUD_STAR_DIMMING_MULTIPLIER)
 
 
 def render_cloud_voxel_image(

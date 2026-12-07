@@ -386,3 +386,144 @@ def test_export_scene_asterisms_follow_cloud_order(
 
     kept = {"asterisms", "stars", "planets", "clouds(0.2)", "sky(cloud_alpha=0.2)"}
     assert [call for call in calls if call in kept] == expected
+
+
+@pytest.mark.parametrize(
+    ("base", "sun_alt_deg", "expected"),
+    [
+        (0.2, 10.0, 0.2),
+        (0.2, -4.0, 0.2),
+        (0.2, -6.5, 0.25),
+        (0.2, -9.0, 0.3),
+        (0.2, -30.0, 0.3),
+        (0.2, None, 0.2),
+        (0.7, -30.0, 1.0),
+        (0.0, -30.0, 0.0),
+    ],
+)
+def test_cloud_display_opacity_rises_at_night(base, sun_alt_deg, expected) -> None:
+    from zstarview.cloud_voxel_style import cloud_display_opacity
+
+    assert cloud_display_opacity(base, sun_alt_deg) == pytest.approx(expected)
+
+
+def test_cloud_voxel_layer_applies_night_opacity() -> None:
+    from dataclasses import replace as dc_replace
+
+    from zstarview.types import PlanetBody
+
+    received: list[float] = []
+
+    class _Compositor:
+        def draw_cloud_voxel_overlay(self, _painter, *, cloud_alpha, **_kwargs):
+            received.append(cloud_alpha)
+
+    scene = _make_scene()
+    sun = PlanetBody(name="sun", alt=-20.0, az=0.0, symbol="", is_visible=False)
+    scene = dc_replace(
+        scene,
+        celestial_data=dc_replace(scene.celestial_data, planets=[sun]),
+    )
+
+    zstarview_pipeline_module._draw_cloud_voxel_layer(
+        _Painter(),
+        geometry=SimpleNamespace(radius=80, center=(100, 100)),
+        scene=scene,
+        viewer=scene.viewer,
+        cloud_alpha=0.2,
+        compositor=_Compositor(),
+    )
+
+    assert received == [pytest.approx(0.3)]
+
+
+@pytest.mark.parametrize(
+    ("base_opacity", "expected"),
+    [(0.2, 0.3), (0.4, 0.6), (0.8, 1.0), (0.0, 0.0)],
+)
+def test_cloud_star_dimming_scales_cloud_opacity(base_opacity, expected) -> None:
+    from zstarview.cloud_voxel_style import cloud_star_dimming
+
+    assert cloud_star_dimming(base_opacity) == pytest.approx(expected)
+
+
+def test_front_cloud_layer_uses_same_star_dimming_day_and_night() -> None:
+    from dataclasses import replace as dc_replace
+
+    from zstarview.types import PlanetBody
+
+    received: list[tuple[float, float | None]] = []
+
+    class _Compositor:
+        def draw_cloud_voxel_overlay(
+            self, _painter, *, cloud_alpha, star_dimming=None, **_kwargs
+        ):
+            received.append((cloud_alpha, star_dimming))
+
+    base_scene = _make_scene()
+    for sun_alt in (30.0, -20.0):
+        sun = PlanetBody(
+            name="sun", alt=sun_alt, az=0.0, symbol="", is_visible=False
+        )
+        scene = dc_replace(
+            base_scene,
+            celestial_data=dc_replace(base_scene.celestial_data, planets=[sun]),
+        )
+        zstarview_pipeline_module._draw_cloud_voxel_layer(
+            _Painter(),
+            geometry=SimpleNamespace(radius=80, center=(100, 100)),
+            scene=scene,
+            viewer=scene.viewer,
+            cloud_alpha=0.2,
+            compositor=_Compositor(),
+            in_front_of_stars=True,
+        )
+
+    assert received == [
+        (pytest.approx(0.2), pytest.approx(0.3)),
+        (pytest.approx(0.3), pytest.approx(0.3)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("star_dimming", "expected"),
+    [
+        # SourceOver: 255 * (1 - 0.4) + 100 * 0.4
+        (None, 193),
+        # Same strength as the opacity reproduces SourceOver.
+        (0.4, 193),
+        # Night: 255 * (1 - 0.8) + 100 * 0.4
+        (0.8, 91),
+    ],
+)
+def test_cloud_overlay_separates_star_dimming_from_cloud_light(
+    star_dimming, expected
+) -> None:
+    import numpy as np
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from zstarview.gui.composite import SkyCompositorCache
+    from zstarview.types import ViewProjection
+
+    image = QImage(21, 21, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QColor(255, 255, 255, 255))
+    cloud = np.zeros((21, 21, 4), dtype=np.uint8)
+    cloud[..., :3] = 100
+    cloud[..., 3] = 255
+    painter = QPainter(image)
+    try:
+        SkyCompositorCache.draw_cloud_voxel_overlay(
+            None,  # type: ignore[arg-type]
+            painter,
+            geometry=SimpleNamespace(center=(10, 10), radius=10),  # type: ignore[arg-type]
+            projection=ViewProjection(
+                view_center=(90.0, 0.0), edge_fov_deg=90.0, content_fov_deg=90.0
+            ),
+            cloud_rgba=cloud,
+            cloud_alpha=0.4,
+            star_dimming=star_dimming,
+        )
+    finally:
+        painter.end()
+
+    assert QColor(image.pixel(10, 10)).red() == pytest.approx(expected, abs=2)

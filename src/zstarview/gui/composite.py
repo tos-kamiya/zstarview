@@ -1166,8 +1166,15 @@ class SkyCompositorCache:
         projection: ViewProjection,
         cloud_rgba: np.ndarray | None,
         cloud_alpha: float,
+        star_dimming: float | None = None,
     ) -> None:
-        """Draw a precomputed voxel raster over the sky and below all stars."""
+        """Draw a precomputed voxel raster over what is already painted.
+
+        With ``star_dimming`` None this is plain SourceOver at ``cloud_alpha``.
+        Otherwise the layers below are first darkened by the cloud alpha times
+        ``star_dimming``, and the cloud colour is then added at
+        ``cloud_alpha``.  ``star_dimming == cloud_alpha`` matches SourceOver.
+        """
         if cloud_rgba is None or cloud_alpha <= 0.0:
             return
         image = np_rgba_to_qimage(cloud_rgba)
@@ -1178,17 +1185,26 @@ class SkyCompositorCache:
         content_radius = float(geometry.radius) * max(
             float(projection.edge_fov_deg), float(projection.content_fov_deg)
         ) / max(1.0e-6, float(projection.edge_fov_deg))
-        painter.save()
-        painter.setOpacity(float(np.clip(cloud_alpha, 0.0, 1.0)))
-        painter.drawImage(
-            QRectF(
-                float(geometry.center[0]) - content_radius,
-                float(geometry.center[1]) - content_radius,
-                content_radius * 2 + 1,
-                content_radius * 2 + 1,
-            ),
-            image,
+        target = QRectF(
+            float(geometry.center[0]) - content_radius,
+            float(geometry.center[1]) - content_radius,
+            content_radius * 2 + 1,
+            content_radius * 2 + 1,
         )
+        painter.save()
+        if star_dimming is None:
+            painter.setOpacity(float(np.clip(cloud_alpha, 0.0, 1.0)))
+            painter.drawImage(target, image)
+        else:
+            # Darken with a black mask shaped by the cloud alpha, then add the
+            # cloud light, so dimming and cloud brightness are independent.
+            mask = np.zeros_like(cloud_rgba)
+            mask[..., 3] = cloud_rgba[..., 3]
+            painter.setOpacity(float(np.clip(star_dimming, 0.0, 1.0)))
+            painter.drawImage(target, np_rgba_to_qimage(mask))
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+            painter.setOpacity(float(np.clip(cloud_alpha, 0.0, 1.0)))
+            painter.drawImage(target, image)
         painter.restore()
 
     @staticmethod
