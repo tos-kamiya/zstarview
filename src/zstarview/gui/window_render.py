@@ -540,16 +540,6 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             draw_markers=bool(render_inputs.style.clouds_in_front_of_stars),
             external_moon_image=self.state.moon_hover_image,
         )
-        if bool(render_inputs.style.clouds_in_front_of_stars):
-            render_deferred_cloud_layers_into_painter(
-                frame_painter,
-                frame=frame,
-                scene=render_inputs.scene,
-                style=render_inputs.style,
-                hud=render_inputs.hud,
-                compositor=self._compositor,
-                terrain_foreground_image=terrain_foreground_image,
-            )
         if (
             not bool(getattr(render_inputs.hud, "landscape_mode", False))
             and
@@ -595,6 +585,17 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                 )
             finally:
                 frame_painter.restore()
+        # Clouds in front cover the asterism lines too, as in export-image.
+        if bool(render_inputs.style.clouds_in_front_of_stars):
+            render_deferred_cloud_layers_into_painter(
+                frame_painter,
+                frame=frame,
+                scene=render_inputs.scene,
+                style=render_inputs.style,
+                hud=render_inputs.hud,
+                compositor=self._compositor,
+                terrain_foreground_image=terrain_foreground_image,
+            )
         render_dynamic_overlay_layers_into_painter(
             frame_painter,
             frame=frame,

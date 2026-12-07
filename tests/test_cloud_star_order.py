@@ -288,3 +288,101 @@ def test_volatile_layer_leaves_planets_to_present_frame_under_clouds(
     )
 
     assert len(planet_calls) == expected_calls
+
+
+@pytest.mark.parametrize(
+    ("clouds_in_front", "expected"),
+    [
+        (True, ["stars", "stars", "planets", "asterisms", "clouds", "overlays"]),
+        (False, ["stars", "stars", "planets", "asterisms", "overlays"]),
+    ],
+)
+def test_present_frame_draws_asterisms_under_front_clouds(
+    monkeypatch, clouds_in_front, expected
+) -> None:
+    import zstarview.gui.window_render as window_render_module
+    from tests._window_render_support import _WindowStub
+    from zstarview.gui.window_state import SkyWindowState
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        window_render_module.shared_pipeline,
+        "_draw_star_layer",
+        lambda *_args, **_kwargs: calls.append("stars"),
+    )
+    monkeypatch.setattr(
+        window_render_module.shared_pipeline,
+        "_draw_planet_layer",
+        lambda *_args, **_kwargs: calls.append("planets"),
+    )
+    monkeypatch.setattr(
+        window_render_module.render_asterisms,
+        "draw_asterisms",
+        lambda *_args, **_kwargs: calls.append("asterisms"),
+    )
+    monkeypatch.setattr(
+        window_render_module,
+        "render_deferred_cloud_layers_into_painter",
+        lambda *_args, **_kwargs: calls.append("clouds"),
+    )
+    monkeypatch.setattr(
+        window_render_module,
+        "render_dynamic_overlay_layers_into_painter",
+        lambda *_args, **_kwargs: calls.append("overlays"),
+    )
+    dummy = _WindowStub()
+    dummy.state = SkyWindowState(render_view_center=(45.0, 180.0))
+    dummy._compositor = object()
+    scene = _make_scene()
+
+    window_render_module.SkyWindowRenderMixin._draw_present_frame_layers(
+        dummy,
+        frame_painter=_Painter(),
+        base_frame_image=object(),
+        base_label_candidates=[],
+        present_label_candidates=[],
+        frame=_make_frame(
+            scene,
+            SimpleNamespace(radius=80, center=(100, 100)),
+            SimpleNamespace(width=lambda: 200, height=lambda: 200),
+        ),
+        render_inputs=window_render_module.RenderInputs(
+            scene=scene,
+            style=_make_style(
+                show_asterisms=True,
+                clouds_in_front_of_stars=clouds_in_front,
+            ),
+            hud=_make_hud(),
+        ),
+    )
+
+    assert calls == expected
+
+
+@pytest.mark.parametrize(
+    ("clouds_in_front", "expected"),
+    [
+        (True, ["asterisms", "stars", "planets", "clouds(0.2)"]),
+        (False, ["sky(cloud_alpha=0.2)", "asterisms", "stars", "planets"]),
+    ],
+)
+def test_export_scene_asterisms_follow_cloud_order(
+    monkeypatch, clouds_in_front, expected
+) -> None:
+    calls = _record_layers(monkeypatch)
+    monkeypatch.setattr(
+        pipeline_module.render_asterisms,
+        "draw_asterisms",
+        lambda *_args, **_kwargs: calls.append("asterisms"),
+    )
+
+    _render(
+        _make_style(
+            cloud_disc_alpha=0.2,
+            show_asterisms=True,
+            clouds_in_front_of_stars=clouds_in_front,
+        )
+    )
+
+    kept = {"asterisms", "stars", "planets", "clouds(0.2)", "sky(cloud_alpha=0.2)"}
+    assert [call for call in calls if call in kept] == expected
