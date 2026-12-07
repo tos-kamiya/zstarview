@@ -268,7 +268,8 @@ Google Maps URL に高度らしき数値が含まれていても、追加高さ�
 - `--cloud-opacity`
   - 雲レイヤーの最終合成強度を制御する。
   - 既定値は `0.20` とする。
-  - 通常ビューアでは、太陽高度が `-9` 度以下で最大、`-4` 度以上で無効となる滑らかな係数により、夜間の実効値を最大 `1.3` 倍まで持ち上げる。
+  - 昼夜で同じ値を使い、太陽高度による持ち上げは行わない。`--visibility-boost` を指定した場合は、その倍率を掛けた値を使う。
+  - 雲を恒星・惑星より手前に描く場合は、この値が雲による恒星・惑星の減光の上限にもなる（例: `0.20` なら最低 80% が残る）。
 - `--initial-display-mode {normal,inverted-city,simple-no-labels,simple-labels,landscape}`
   - GUI起動直後の表示モードを指定する。
   - `default`、`inverted`、`simple`、`labels`を、それぞれ`normal`、`inverted-city`、`simple-no-labels`、`simple-labels`の短い別名として指定してもよい。
