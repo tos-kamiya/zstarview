@@ -35,8 +35,10 @@ from PySide6.QtGui import (
     QFontDatabase,
     QGuiApplication,
     QIcon,
+    QKeySequence,
     QPaintEvent,
     QResizeEvent,
+    QShortcut,
     QWindow,
 )
 from PySide6.QtWidgets import (
@@ -115,6 +117,7 @@ from .application_services import ApplicationServices
 from .cloud_controller import CloudController
 from .cloud_state import CloudImageState
 from .composite import SkyCompositorCache
+from .dinosaur_mode import DinosaurEasterEggSession
 from .display_mode import (
     DISPLAY_MODE_INVERTED_CITY,
     DISPLAY_MODE_LANDSCAPE,
@@ -351,6 +354,15 @@ class SkyWindowCoreMixin(
         self.state.display_updates_paused = paused
         if self._geosatellite_controller is not None:
             self._geosatellite_controller.set_projection_paused(paused)
+        dinosaur_timer = getattr(self, "_dinosaur_timer", None)
+        if dinosaur_timer is not None:
+            if paused:
+                if dinosaur_timer.isActive():
+                    dinosaur_timer.stop()
+            elif getattr(self.state, "dinosaur_session", None) is not None:
+                self._dinosaur_last_tick_monotonic = time.monotonic()
+                if not dinosaur_timer.isActive():
+                    dinosaur_timer.start()
         if not paused:
             self._on_scheduler_tick()
             self.request_client_update()
@@ -1157,6 +1169,15 @@ class SkyWindowCoreMixin(
             self._end_viewport_interaction_mode
         )
 
+        self._dinosaur_last_tick_monotonic = None
+        self._dinosaur_timer = QTimer(self)
+        self._dinosaur_timer.setInterval(50)
+        self._dinosaur_timer.timeout.connect(self._on_dinosaur_timer_tick)
+        self._dinosaur_shortcut = QShortcut(QKeySequence(Qt.Key.Key_X), self)
+        self._dinosaur_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._dinosaur_shortcut.setAutoRepeat(False)
+        self._dinosaur_shortcut.activated.connect(self._on_dinosaur_shortcut_activated)
+
     def apply_startup_viewer_data(self, viewer_data: ViewerData) -> None:
         """Replace the temporary startup viewer data with the resolved location."""
         self.viewer_data = viewer_data
@@ -1522,6 +1543,59 @@ class SkyWindowCoreMixin(
         )
         self.inverted_city_enabled = apply_display_mode(self.state, mode)
         SkyWindowCoreMixin._reset_landscape_annotation_fade(self)
+        self.request_client_update()
+
+    def _on_dinosaur_shortcut_activated(self) -> None:
+        if self._startup_input_blocked() or QApplication.activePopupWidget() is not None:
+            return
+        self.toggle_dinosaur_easter_egg()
+
+    def toggle_dinosaur_easter_egg(self) -> None:
+        """Start or cancel the one-shot wireframe dinosaur Easter egg."""
+        if getattr(self.state, "dinosaur_session", None) is not None:
+            self._stop_dinosaur_easter_egg()
+            return
+        view_az_deg = float(self.state.render_view_center[1])
+        self.state.dinosaur_session = DinosaurEasterEggSession.start(
+            view_az_deg=view_az_deg,
+            edge_fov_deg=float(self.viewer_data.edge_fov_deg),
+            observer_height_m=float(self.viewer_data.observer_height_m),
+            urban_outlines=self.state.urban_outlines,
+        )
+        self._dinosaur_last_tick_monotonic = time.monotonic()
+        dinosaur_timer = getattr(self, "_dinosaur_timer", None)
+        if dinosaur_timer is not None and not bool(self.state.display_updates_paused):
+            dinosaur_timer.start()
+        self.request_client_update()
+
+    def _stop_dinosaur_easter_egg(self) -> None:
+        """Immediately cancel or finish the dinosaur run and restore buildings."""
+        dinosaur_timer = getattr(self, "_dinosaur_timer", None)
+        if dinosaur_timer is not None and dinosaur_timer.isActive():
+            dinosaur_timer.stop()
+        self._dinosaur_last_tick_monotonic = None
+        if getattr(self.state, "dinosaur_session", None) is None:
+            return
+        self.state.dinosaur_session = None
+        self.request_client_update()
+
+    def _on_dinosaur_timer_tick(self) -> None:
+        session = getattr(self.state, "dinosaur_session", None)
+        if session is None or self._is_shutting_down:
+            self._stop_dinosaur_easter_egg()
+            return
+        now = time.monotonic()
+        if bool(self.state.display_updates_paused) or bool(
+            self.state.viewport_interaction_mode
+        ):
+            self._dinosaur_last_tick_monotonic = now
+            return
+        last_tick = self._dinosaur_last_tick_monotonic
+        self._dinosaur_last_tick_monotonic = now
+        dt_s = 0.05 if last_tick is None else min(0.25, max(0.0, now - last_tick))
+        if session.advance(dt_s):
+            self._stop_dinosaur_easter_egg()
+            return
         self.request_client_update()
 
     def _reset_landscape_annotation_fade(self) -> None:
@@ -2109,6 +2183,8 @@ class SkyWindowCoreMixin(
                 self._interaction_idle_timer.stop()
             if self._viewport_interaction_idle_timer.isActive():
                 self._viewport_interaction_idle_timer.stop()
+            if hasattr(self, "_dinosaur_timer") and self._dinosaur_timer.isActive():
+                self._dinosaur_timer.stop()
         finally:
             self._hide_shutdown_message()
 

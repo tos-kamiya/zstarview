@@ -213,6 +213,7 @@ class SkyWindowRenderCacheMixin(_RenderMixinBase):
                 self.state.terrain_secondary_ridges_distances_m_layers
             ),
             self._render_cache_stamp(self.state.urban_outlines),
+            getattr(self.state, "dinosaur_session", None) is not None,
             self._render_cache_stamp(self.state.water_overlay_dots),
             self._render_cache_stamp(self.water_overlay_state.polylines),
             tuple(self.state.precipitation_columns or ()),

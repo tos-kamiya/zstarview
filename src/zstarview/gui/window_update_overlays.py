@@ -732,6 +732,9 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
             skyscraper_outline_count=payload.get("skyscraper_outline_count"),
         )
         self.state.urban_outlines = outlines
+        dinosaur_session = getattr(self.state, "dinosaur_session", None)
+        if dinosaur_session is not None:
+            dinosaur_session.sync_outlines(outlines)
         if _initial_data_load_active(self):
             self._startup_initial_urban_loaded = True
         self._compositor.invalidate()
@@ -743,6 +746,9 @@ class SkyWindowOverlayUpdatesMixin(SkyWindowSharedState):
         banner = str(payload.get("banner", "")).strip()
         self.urban_outline_state.clear_outlines()
         self.state.urban_outlines = None
+        dinosaur_session = getattr(self.state, "dinosaur_session", None)
+        if dinosaur_session is not None:
+            dinosaur_session.sync_outlines(None)
         if banner:
             self.urban_outline_state.set_error_banner(banner)
         if _initial_data_load_active(self):

@@ -334,6 +334,16 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
         elif key == Qt.Key.Key_S:
             self.toggle_sky_disc()
             event.accept()
+        elif key == Qt.Key.Key_X:
+            disallowed_mods = (
+                Qt.KeyboardModifier.ShiftModifier
+                | Qt.KeyboardModifier.ControlModifier
+                | Qt.KeyboardModifier.AltModifier
+                | Qt.KeyboardModifier.MetaModifier
+            )
+            if not (modifiers & disallowed_mods) and not event.isAutoRepeat():
+                self.toggle_dinosaur_easter_egg()
+            event.accept()
 
         # --- Window Control ---
         elif key == Qt.Key.Key_F11:

@@ -21,6 +21,7 @@ from ..types import (
     ViewCenterAltAz,
 )
 from ..water_overlay import WaterOverlayPoint
+from .dinosaur_mode import DinosaurEasterEggSession
 
 
 @dataclass
@@ -97,3 +98,4 @@ class SkyWindowState:
     precipitation_columns: list[PrecipitationRenderItem] | None = None
     precipitation_next_refresh_utc: datetime | None = None
     night_light_glow_profile: NightLightGlowProfile | None = None
+    dinosaur_session: DinosaurEasterEggSession | None = None

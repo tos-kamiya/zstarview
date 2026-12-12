@@ -13,10 +13,11 @@ PHASE_WALKING = "walking"
 PHASE_AFTERGLOW = "afterglow"
 
 DINO_HEIGHT_M = 60.0
-DINO_STRIDE_LENGTH_M = 36.0
+DINO_STRIDE_LENGTH_M = 34.0
 DINO_AFTERGLOW_DURATION_S = 3.0
 DINO_HIT_MARGIN_DEG = 1.5
-DINO_MIN_SAFE_DISTANCE_M = 100.0
+DINO_MIN_SAFE_DISTANCE_M = 90.0
+DINO_MAX_ENDPOINT_DISTANCE_M = 380.0
 DINO_MIN_COLLAPSE_DURATION_S = 1.5
 DINO_MAX_COLLAPSE_DURATION_S = 6.5
 
@@ -80,14 +81,20 @@ def _solve_route_half_span(
     exit_half_az_deg: float,
     sign: float,
 ) -> float:
-    """Find distance along heading (in `sign` direction) until outside target azimuth."""
-    min_span = 260.0
-    max_span = 850.0
+    """Find distance along heading (in `sign` direction) until outside target azimuth.
+
+    Caps the endpoint distance so the dinosaur never starts or ends as a
+    sub-pixel speck far away on diagonal routes.
+    """
+    min_span = 180.0
+    max_span = 420.0
     step = 10.0
     span = min_span
     while span < max_span:
         east = pass_en[0] + sign * span * heading_en[0]
         north = pass_en[1] + sign * span * heading_en[1]
+        if math.hypot(east, north) >= DINO_MAX_ENDPOINT_DISTANCE_M:
+            return span
         az = math.degrees(math.atan2(east, north)) % 360.0
         if abs(signed_azimuth_diff_deg(az, pass_az_deg)) >= exit_half_az_deg:
             return span
@@ -120,10 +127,10 @@ def build_random_dinosaur_route(
     gen = rng if rng is not None else random.Random()
     direction_sign = int(gen.choice((-1, 1)))
     pass_az_deg = (float(view_az_deg) + gen.uniform(-15.0, 15.0)) % 360.0
-    closest_dist_m = gen.uniform(180.0, 320.0)
-    heading_skew_deg = gen.uniform(-32.0, 32.0)
-    walk_duration_s = gen.uniform(20.0, 26.0)
-    exit_half_az_deg = min(80.0, max(55.0, float(edge_fov_deg) * 0.65))
+    closest_dist_m = gen.uniform(120.0, 200.0)
+    heading_skew_deg = gen.uniform(-24.0, 24.0)
+    walk_duration_s = gen.uniform(16.0, 22.0)
+    exit_half_az_deg = min(75.0, max(50.0, float(edge_fov_deg) * 0.62))
 
     psi = math.radians(pass_az_deg)
     radial = (math.sin(psi), math.cos(psi))

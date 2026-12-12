@@ -301,6 +301,7 @@ def render_terrain_foreground_into_painter(
     scene: RenderSceneData,
     style: RenderStyle,
     hud: RenderHudState,
+    draw_urban_outlines: bool = True,
 ) -> None:
     """Draw the sky-independent terrain foreground layers of the base scene."""
     from . import zstarview_pipeline
@@ -311,6 +312,7 @@ def render_terrain_foreground_into_painter(
         scene=scene,
         style=style,
         hud=hud,
+        draw_urban_outlines=draw_urban_outlines,
     )
 
 

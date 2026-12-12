@@ -315,6 +315,7 @@ The GUI supports direct keyboard, mouse, and menu-based navigation, search, over
 * **T**: Toggle terrain horizon overlay
 * **E**: Toggle earth guide overlay
 * **U**: Toggle urban outline overlay
+* **X**: Reserved for future extensions
 * **Ctrl+J**: Open Jump to Named Star
 * **Ctrl+F**: Open Search Objects
 * **F11**: Toggle fullscreen display

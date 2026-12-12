@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timezone
 from typing import Any, cast
 
@@ -14,6 +14,7 @@ from ..astro import altaz_to_normalized_xy, resolve_star_names
 from ..moon_hover import normalize_dialamoon_time
 from ..render import asterisms as render_asterisms
 from ..render import deep_sky_objects as render_deep_sky_objects
+from ..render import dinosaur as render_dinosaur
 from ..render import geometry as render_geometry
 from ..render import guides as render_guides
 from ..render import pipeline as shared_pipeline
@@ -184,6 +185,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         # Terrain, water, roads, precipitation and buildings do not depend
         # on the sky disc or clouds; cache them separately so sky-disc and
         # cloud refreshes only redraw the sky layers.
+        dinosaur_active = getattr(self.state, "dinosaur_session", None) is not None
         terrain_foreground_image = SkyWindowRenderMixin._render_cached_image(
             self,
             image_size=self.client_size(),
@@ -203,6 +205,7 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
                     scene=render_inputs.scene,
                     style=render_inputs.style,
                     hud=render_inputs.hud,
+                    draw_urban_outlines=not dinosaur_active,
                 )
             ),
             cache_key_attr="_terrain_foreground_cache_key",
@@ -608,6 +611,96 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         )
         present_label_candidates[:] = label_candidates
 
+    def _draw_dinosaur_overlay_layers(
+        self,
+        painter: QPainter,
+        *,
+        frame: FrameContext,
+        render_inputs: RenderInputs,
+    ) -> None:
+        session = getattr(self.state, "dinosaur_session", None)
+        if session is None:
+            self.__dict__.pop("_dinosaur_intact_urban_cache_key", None)
+            self.__dict__.pop("_dinosaur_intact_urban_cache_image", None)
+            return
+        if bool(self.state.viewport_interaction_mode):
+            return
+
+        style = render_inputs.style
+        scene = render_inputs.scene
+        inverted_city = bool(style.inverted_city_enabled)
+        draw_urban = (
+            not bool(self._simplified_view_active())
+            and bool(style.show_urban_outline_layer)
+            and float(style.urban_outline_opacity) > 0.0
+        )
+        if draw_urban:
+            fill_factor = shared_pipeline.scene_urban_outline_fill_factor(
+                scene, frame.viewer
+            )
+            wall_fill_factor = shared_pipeline.scene_urban_wall_fill_factor(scene)
+            night_factor = shared_pipeline.scene_urban_roof_night_factor(scene)
+            intact_outlines = session.intact_outlines
+            if intact_outlines:
+                intact_scene = replace(scene, urban_outlines=intact_outlines)
+                intact_cache_key = (
+                    "dinosaur-intact-urban",
+                    int(self.client_width()),
+                    int(self.client_height()),
+                    tuple(frame.geometry.center),
+                    int(frame.geometry.radius),
+                    tuple(float(v) for v in frame.viewer.view_center),
+                    float(frame.viewer.edge_fov_deg),
+                    float(frame.viewer.content_fov_deg),
+                    round(float(style.urban_outline_opacity), 4),
+                    round(float(fill_factor), 4),
+                    round(float(wall_fill_factor), 4),
+                    round(float(night_factor), 4),
+                    inverted_city,
+                    id(session),
+                    int(session.intact_revision),
+                )
+                intact_image = SkyWindowRenderMixin._render_cached_image(
+                    self,
+                    image_size=self.client_size(),
+                    frame_key=intact_cache_key,
+                    render_fn=lambda intact_painter: (
+                        shared_pipeline._draw_urban_outline_layer(
+                            intact_painter,
+                            geometry=frame.geometry,
+                            scene=intact_scene,
+                            viewer=frame.viewer,
+                            style=style,
+                        )
+                    ),
+                    cache_key_attr="_dinosaur_intact_urban_cache_key",
+                    cache_image_attr="_dinosaur_intact_urban_cache_image",
+                )
+                painter.drawImage(0, 0, intact_image)
+
+            if session.collapsing_buildings:
+                render_dinosaur.draw_collapsing_buildings(
+                    painter,
+                    frame.geometry,
+                    frame.viewer,
+                    session.collapsing_buildings,
+                    opacity=style.urban_outline_opacity,
+                    fill_opacity_factor=fill_factor,
+                    wall_fill_opacity_factor=wall_fill_factor,
+                    line_width_scale=1.0,
+                    layer_style=style.theme.overlays.urban_outline,
+                    inverted_city=inverted_city,
+                    night_factor=night_factor,
+                )
+
+        render_dinosaur.draw_wireframe_dinosaur(
+            painter,
+            frame.geometry,
+            frame.viewer,
+            session,
+            inverted_city=inverted_city,
+        )
+
     def _draw_volatile_overlay_layers(
         self,
         painter: QPainter,
@@ -616,6 +709,12 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
         render_inputs: RenderInputs,
         hover_targets: HoverTargets,
     ) -> None:
+        SkyWindowRenderMixin._draw_dinosaur_overlay_layers(
+            self,
+            painter,
+            frame=frame,
+            render_inputs=render_inputs,
+        )
         label_candidates = list(
             getattr(self, "_cached_present_label_candidates", ())
             or getattr(self, "_cached_base_label_candidates", ())

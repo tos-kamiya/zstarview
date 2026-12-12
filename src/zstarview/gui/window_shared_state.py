@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     import numpy as np
     from PySide6.QtCore import QTimer, SignalInstance
-    from PySide6.QtGui import QAction, QFont
+    from PySide6.QtGui import QAction, QFont, QShortcut
 
     from ..astro import DeepSkyCatalogArrays, StarCatalogArrays
     from ..clouddisc.core import CloudDisc
@@ -115,6 +115,11 @@ class SkyWindowSharedState(SkyWindowSharedMethods):
     # Landscape-mode annotation fade.
     _landscape_fade_was_active: bool
     _landscape_annotation_opacity: float
+
+    # Wireframe dinosaur Easter egg timer state.
+    _dinosaur_last_tick_monotonic: float | None
+    _dinosaur_timer: QTimer
+    _dinosaur_shortcut: QShortcut
 
     # Menu actions. Each is None until the window menu builds it, and an
     # optional layer's action stays None when the layer is unavailable.

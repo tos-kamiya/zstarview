@@ -13,10 +13,10 @@ from ..gui.composite import SkyCompositorCache
 from ..night_lights import night_light_strength_factor
 from ..road_night_lights import road_night_light_lamp_strength_factor
 from ..types import CelestialObject, ScreenGeometry, ViewerData, ViewProjection
-from . import time_of_day_marker as render_time_of_day_marker
 from . import molecular_cloud_overlay as render_molecular_cloud_overlay
 from . import pipeline as shared
 from . import sky_disc as render_sky_disc
+from . import time_of_day_marker as render_time_of_day_marker
 from .aerosol_profile import bundled_aod550_or_default
 from .precipitation import draw_precipitation_columns
 from .render_types import FrameContext, RenderHudState, RenderSceneData, RenderStyle
@@ -611,6 +611,7 @@ def render_terrain_foreground_into_painter(
     scene: RenderSceneData,
     style: RenderStyle,
     hud: RenderHudState,
+    draw_urban_outlines: bool = True,
 ) -> None:
     """Draw the terrain/water/road/precipitation/urban layers of the base scene.
 
@@ -629,6 +630,7 @@ def render_terrain_foreground_into_painter(
             frame.geometry.radius * 2,
             style.star_render_expected_width,
         ),
+        draw_urban_outlines=draw_urban_outlines,
     )
 
 
@@ -641,6 +643,7 @@ def _draw_terrain_foreground_layers(
     style: RenderStyle,
     simplified_view_active: bool,
     line_width_scale: float,
+    draw_urban_outlines: bool = True,
 ) -> None:
     if simplified_view_active:
         shared._draw_main_terrain_profile_layer(
@@ -712,13 +715,14 @@ def _draw_terrain_foreground_layers(
             opacity=float(style.precipitation_opacity),
             line_width_scale=line_width_scale,
         )
-        shared._draw_urban_outline_layer(
-            painter,
-            geometry=geometry,
-            scene=scene,
-            viewer=viewer,
-            style=style,
-        )
+        if draw_urban_outlines:
+            shared._draw_urban_outline_layer(
+                painter,
+                geometry=geometry,
+                scene=scene,
+                viewer=viewer,
+                style=style,
+            )
 
 
 def _draw_viewport_interaction_layers(
