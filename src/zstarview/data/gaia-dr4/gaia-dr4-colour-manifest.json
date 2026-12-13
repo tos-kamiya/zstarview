@@ -1,0 +1,20 @@
+{
+  "source": "gaia-dr4-rgb-cartesian-8000x4000.png",
+  "source_url": "https://www.esa.int/media/about-us/directorates/science/gaia/the-milky-way-in-full-colour-from-gaia-s-data-release-4",
+  "source_size": [
+    8000,
+    4000
+  ],
+  "projection": "equirectangular",
+  "coordinate_frame": "Galactic coordinates",
+  "content": "Gaia DR4 integrated stellar brightness and colour",
+  "credit": "ESA/Gaia/DPAC; acknowledgements: Sandro Moreira, Andre Moitinho (Faculty of Sciences of the University of Lisbon), Gaia Archive Visualisation Service (GAVS)",
+  "license": "CC BY-SA 3.0 IGO or ESA Standard Licence",
+  "outputs": [
+    {
+      "path": "gaia-dr4-colour-2048x1024.png",
+      "width": 2048,
+      "height": 1024
+    }
+  ]
+}

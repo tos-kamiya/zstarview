@@ -47,7 +47,7 @@
 **天体のオーバレイ:**
 
 - **DSO 表示**: 名前付きの DSO（銀河/散開星団/球状星団）を薄い青系の領域として表します。
-- **拡散全天レイヤー**: 既定では同梱のGaia EDR3総合明るさ・色テクスチャを、独立した全天背景として表示します。従来のAKARI遠赤外線レイヤーは `--diffuse-sky-source akari` で選択できます。
+- **拡散全天レイヤー**: 既定では同梱のGaia DR4総合明るさ・色テクスチャを、独立した全天背景として表示します。従来のAKARI遠赤外線レイヤーは `--diffuse-sky-source akari` で選択できます。
 - GUI起動時ダイアログの **Celestial** タブでも、同じ **Diffuse sky source** と不透明度を選択できます。
 - **アステリズム表示**: IAU の正式な星座境界ではなく、通称のパターンとしてのアステリズムを暗い線で常時表示します。アステリズムに含まれる恒星にマウスホバーすると、そのアステリズムを明るく強調してラベルを表示します。同一の恒星が複数のアステリズムに含まれる場合は 3 秒ごとに切り替えます。通常線のopacityは `--asterism-opacity`（`0.0`〜`0.5`）で指定できます。
 - **天球ガイド**: 昇らない領域をグレーの実線円として表示し、天の赤道は長めの点線で同じグレー表示にして、地平線まわりの方位ラベル、天頂マーカー、天の極マーカーも重ねて表示します。
@@ -360,7 +360,7 @@ zstarview-download-akari-ir-bands
 
 既定では AKARI の4バンドをダウンロードし、2048x1024 の表示用キャッシュへ縮約して zstarview のキャッシュへ保存します。`--bands` でバンド、`--width` と `--height` で表示用キャッシュのサイズ、`--cache-dir` でキャッシュ先を変更できます。準備に成功した後で元の FITS ファイルを削除する場合は `--delete-source` を指定します。元データは大きいため、ダウンロードと準備には時間とディスク容量が必要です。
 
-拡散全天レイヤーの既定値は、同梱のGaia EDR3テクスチャを不透明度 `0.20` で表示します。Gaiaの利用に追加のデータ取得や設定は不要です。AKARIキャッシュを準備した後、次のようにAKARIを選択できます。
+拡散全天レイヤーの既定値は、同梱のGaia DR4テクスチャを不透明度 `0.40` で表示します。Gaiaの利用に追加のデータ取得や設定は不要です。AKARIキャッシュを準備した後、次のようにAKARIを選択できます。
 
 ```bash
 zstarview --diffuse-sky-source akari --diffuse-sky-opacity 0.15
@@ -746,7 +746,7 @@ Windows では、Windows セキュリティにより Python 拡張モジュー�
 | `earth_guide_land_110m_lod*.json` | 地平線下の地球ガイド用ハッチングを生成するための4段階LODの簡略化陸地形状（Natural Earth 1:110m land polygons 由来） | [Natural Earth](https://www.naturalearthdata.com/) | [Public domain](https://www.naturalearthdata.com/about/terms-of-use/) |
 | 実行時に OpenStreetMap Nominatim へ送る場所検索要求 | 観測地点や表示対象の場所を探すオンライン地名検索 | [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/) | [Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/) |
 | 実行時に `ip-api.com` へ送る IP ジオロケーション要求 | `auto` 指定時に使う IP ベースの現在地取得 | [ip-api.com](https://ip-api.com/) | [ip-api.com の利用条件 / プライバシーポリシー](https://ip-api.com/docs/legal) |
-| 同梱の Gaia EDR3 拡散全天テクスチャ | 銀河座標の2048x1024 equirectangular形式による恒星の総合明るさ・色テクスチャ | [ESA Gaia EDR3 colour map](https://www.esa.int/ESA_Multimedia/Images/2020/12/The_colour_of_the_sky_from_Gaia_s_Early_Data_Release_3) | [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/) または ESA Standard Licence。ESA/Gaia/DPACのクレジットとA. Moitinhoの謝辞を保持してください |
+| 同梱の Gaia DR4 拡散全天テクスチャ | 銀河座標の2048x1024 equirectangular形式による恒星の総合明るさ・色テクスチャ | [ESA Gaia DR4 colour map](https://www.esa.int/media/about-us/directorates/science/gaia/the-milky-way-in-full-colour-from-gaia-s-data-release-4) | [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/) または ESA Standard Licence。ESA/Gaia/DPACのクレジットと謝辞（Sandro Moreira, Andre Moitinho (Faculty of Sciences of the University of Lisbon), Gaia Archive Visualisation Service (GAVS)）を保持してください |
 | 実行時に Overpass API 経由で取得する水面オーバーレイデータ | オプションの川・湖・池レイヤー向けに OpenStreetMap の内陸水域データから生成した点群。海水面のタイルは `https://osmdata.openstreetmap.de/data/water-polygons.html` を元にしています | [OpenStreetMap](https://www.openstreetmap.org/)、[Overpass API](https://overpass-api.de/)、[OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) |
 | 実行時に Overpass API 経由で取得する道路オーバーレイデータ | オプションの Road Lights レイヤーを生成するために使う OpenStreetMap の道路 `way` 形状と `highway` 分類 | [OpenStreetMap](https://www.openstreetmap.org/)（[Overpass API](https://overpass-api.de/) 経由） | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/)。OpenStreetMap の帰属表示が必要です |
 | 実行時に NASA SVS Dial-A-Moon から取得する月ホバー画像 | 月ホバーオーバーレイに使う時刻指定の 730x730 月画像 | [NASA Scientific Visualization Studio: Moon Phase and Libration, 2026](https://svs.gsfc.nasa.gov/5587/) | NASA SVS のコンテンツは特記がない限りパブリックドメインです。[NASA メディア利用ガイドライン](https://www.nasa.gov/multimedia/guidelines/) に従い、NASA/SVS のクレジットを残してください |

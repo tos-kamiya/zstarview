@@ -798,7 +798,7 @@ def _main(
         ),
         diffuse_sky_source=str(getattr(args, "diffuse_sky_source", "gaia")),
         akari_ir_bands_opacity=float(
-            getattr(args, "akari_ir_bands_opacity", 0.20)
+            getattr(args, "akari_ir_bands_opacity", 0.40)
         ),
         ridge_glow_opacity=args.ridge_glow_opacity,
         cloud_disc_alpha=args.cloud_opacity,
@@ -850,7 +850,7 @@ def _main(
             is_molecular_cloud_cache_available(
                 str(getattr(args, "diffuse_sky_source", "gaia"))
             )
-            and float(getattr(args, "akari_ir_bands_opacity", 0.20)) > 0.0
+            and float(getattr(args, "akari_ir_bands_opacity", 0.40)) > 0.0
         ),
         urban_outline_gui_allowed=args.urban_outline_opacity > 0.0,
         initial_display_mode=str(

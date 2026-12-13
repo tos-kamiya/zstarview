@@ -242,7 +242,7 @@ class _WindowStub:
         self.water_overlay_opacity = values.get("water_overlay_opacity", 0.4)
         self.sky_disc_alpha = values.get("sky_disc_alpha", 0.15)
         self.diffuse_sky_source = values.get("diffuse_sky_source", "gaia")
-        self.akari_ir_bands_opacity = values.get("akari_ir_bands_opacity", 0.20)
+        self.akari_ir_bands_opacity = values.get("akari_ir_bands_opacity", 0.40)
         self.road_night_lights_opacity = values.get(
             "road_night_lights_opacity", 0.0
         )

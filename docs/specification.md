@@ -292,7 +292,7 @@ Google Maps URL に高度らしき数値が含まれていても、追加高さ�
   - 既定値は `gaia` とする。
 - `--diffuse-sky-opacity`
   - 選択した拡散全天レイヤーの表示強度を制御する。
-  - GaiaとAKARIの既定値は、ともに `0.30` とする。
+  - GaiaとAKARIの既定値は、ともに `0.40` とする。
   - `0` を指定した場合はレイヤーを無効化する。
 - `--asterism-opacity`
   - 通常のアステリズム線の絶対opacityを `0.0`〜`0.5` で指定する。既定値は `0.1` とする。
@@ -844,7 +844,7 @@ GMN メテオ軌跡は、Global Meteor Network（GMN）が実際に観測した�
 
 ### Diffuse sky layer
 
-Gaia EDR3の総合恒星明るさ・色テクスチャ、またはAKARIの遠赤外線マップを表示する独立レイヤーを提供する。
+Gaia DR4の総合恒星明るさ・色テクスチャ、またはAKARIの遠赤外線マップを表示する独立レイヤーを提供する。
 
 - GUIメニュー名は `Diffuse sky` とする。
 - CLIの既定ソースはGaiaとする。

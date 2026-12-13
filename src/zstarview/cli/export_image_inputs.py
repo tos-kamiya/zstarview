@@ -271,7 +271,7 @@ def _build_window_inputs_from_args(
         road_light_opacity=float(getattr(args, "road_light_opacity", 0.0)),
         diffuse_sky_source=str(getattr(args, "diffuse_sky_source", "gaia")),
         akari_ir_bands_opacity=float(
-            getattr(args, "akari_ir_bands_opacity", 0.10)
+            getattr(args, "akari_ir_bands_opacity", 0.40)
         ),
         ridge_glow_opacity=args.ridge_glow_opacity,
         precipitation_opacity=(
@@ -332,7 +332,7 @@ def _build_window_inputs_from_args(
             is_molecular_cloud_cache_available(
                 str(getattr(args, "diffuse_sky_source", "gaia"))
             )
-            and float(getattr(args, "akari_ir_bands_opacity", 0.10)) > 0.0
+            and float(getattr(args, "akari_ir_bands_opacity", 0.40)) > 0.0
         ),
         urban_outline_gui_allowed=args.urban_outline_opacity > 0.0,
     )

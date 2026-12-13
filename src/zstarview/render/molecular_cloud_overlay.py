@@ -34,8 +34,8 @@ AKARI_MOLECULAR_CLOUD_CACHE = (
 GAIA_MOLECULAR_CLOUD_CACHE = (
     Path(__file__).resolve().parents[1]
     / "data"
-    / "gaia-edr3"
-    / "gaia-edr3-colour-2048x1024.png"
+    / "gaia-dr4"
+    / "gaia-dr4-colour-2048x1024.png"
 )
 DEFAULT_MOLECULAR_CLOUD_SOURCE = "gaia"
 

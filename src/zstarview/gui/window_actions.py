@@ -152,7 +152,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             self._action_toggle_akari_ir_bands = self._add_checkable_menu_action(
                 self.display_menu,
                 "Diffuse sky",
-                checked=float(getattr(self, "akari_ir_bands_opacity", 0.20)) > 0.0,
+                checked=float(getattr(self, "akari_ir_bands_opacity", 0.40)) > 0.0,
                 enabled=self._akari_ir_bands_toggle_supported,
                 shortcut=QKeySequence(Qt.Key.Key_K),
                 triggered=getattr(self, "toggle_akari_ir_bands", lambda: None),

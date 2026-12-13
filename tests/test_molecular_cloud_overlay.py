@@ -57,9 +57,10 @@ def test_upscale_molecular_cloud_overlay_returns_target_size() -> None:
 
 
 def test_molecular_cloud_cache_path_uses_explicit_source() -> None:
-    assert molecular_cloud_cache_path("gaia") == (
-        molecular_cloud_overlay.GAIA_MOLECULAR_CLOUD_CACHE
-    )
+    gaia_path = molecular_cloud_cache_path("gaia")
+    assert gaia_path == molecular_cloud_overlay.GAIA_MOLECULAR_CLOUD_CACHE
+    assert gaia_path.name == "gaia-dr4-colour-2048x1024.png"
+    assert gaia_path.is_file()
     assert molecular_cloud_cache_path("akari") == (
         molecular_cloud_overlay.AKARI_MOLECULAR_CLOUD_CACHE
     )
@@ -68,3 +69,12 @@ def test_molecular_cloud_cache_path_uses_explicit_source() -> None:
 def test_molecular_cloud_cache_path_rejects_unknown_source() -> None:
     with pytest.raises(ValueError, match="unsupported diffuse sky source"):
         molecular_cloud_cache_path("unknown")
+
+
+def test_diffuse_sky_default_opacity_is_0_40() -> None:
+    from zstarview.cli import args as cli_args
+
+    parsed = cli_args.parse_args([])
+    assert parsed.diffuse_sky_source == "gaia"
+    assert parsed.diffuse_sky_opacity == pytest.approx(0.40)
+    assert parsed.akari_ir_bands_opacity == pytest.approx(0.40)

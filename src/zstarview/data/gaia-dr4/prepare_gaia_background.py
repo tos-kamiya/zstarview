@@ -1,4 +1,4 @@
-"""Prepare equirectangular Gaia sky textures at several display sizes."""
+"""Prepare equirectangular Gaia DR4 sky textures at several display sizes."""
 
 from __future__ import annotations
 
@@ -9,9 +9,7 @@ from pathlib import Path
 from PIL import Image
 
 
-DEFAULT_SOURCE = Path(
-    "The_colour_of_the_sky_from_Gaia_s_Early_Data_Release_3-copy.png"
-)
+DEFAULT_SOURCE = Path("gaia-dr4-rgb-cartesian-8000x4000.png")
 DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent
 
 
@@ -56,22 +54,30 @@ def main() -> int:
                 prepared = image.copy()
             else:
                 prepared = image.resize((width, height), Image.Resampling.LANCZOS)
-            output = args.output_dir / f"gaia-edr3-colour-{width}x{height}.png"
+            output = args.output_dir / f"gaia-dr4-colour-{width}x{height}.png"
             prepared.save(output, format="PNG", optimize=True)
-            outputs.append({"path": str(output), "width": width, "height": height})
+            outputs.append({"path": output.name, "width": width, "height": height})
             print(f"saved: {output} ({width}x{height})")
 
     manifest = {
-        "source": str(args.source),
+        "source": args.source.name,
+        "source_url": (
+            "https://www.esa.int/media/about-us/directorates/science/gaia/"
+            "the-milky-way-in-full-colour-from-gaia-s-data-release-4"
+        ),
         "source_size": list(source_size),
         "projection": "equirectangular",
         "coordinate_frame": "Galactic coordinates",
-        "content": "Gaia EDR3 integrated stellar brightness and colour",
-        "credit": "ESA/Gaia/DPAC; acknowledgement: A. Moitinho",
+        "content": "Gaia DR4 integrated stellar brightness and colour",
+        "credit": (
+            "ESA/Gaia/DPAC; acknowledgements: Sandro Moreira, Andre Moitinho "
+            "(Faculty of Sciences of the University of Lisbon), "
+            "Gaia Archive Visualisation Service (GAVS)"
+        ),
         "license": "CC BY-SA 3.0 IGO or ESA Standard Licence",
         "outputs": outputs,
     }
-    manifest_path = args.output_dir / "gaia-edr3-colour-manifest.json"
+    manifest_path = args.output_dir / "gaia-dr4-colour-manifest.json"
     manifest_path.write_text(
         json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
