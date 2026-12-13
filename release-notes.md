@@ -1,5 +1,14 @@
 # zstarview Release Notes
 
+## 2.6.0
+
+- Update the bundled Gaia diffuse sky texture from EDR3 to Gaia Data
+  Release 4 (DR4) for a cleaner all-sky Milky Way map with less grain
+  and a smaller package asset.
+- Increase the default diffuse sky opacity from 0.20 to 0.40 to match
+  the Gaia DR4 map's brightness.
+- Add a Release notes project URL to package metadata.
+
 ## 2.5.3
 
 - Clouds are drawn in front of stars, planets, and asterism lines and
