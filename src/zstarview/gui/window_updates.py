@@ -117,6 +117,8 @@ class SkyWindowUpdatesMixin(
             self._clear_search_results()
         if self._viewport_interaction_active():
             return
+        if getattr(self.state, "timelapse_session", None) is not None:
+            return
         display_active = not self.state.display_updates_paused
         current_second = None
         if display_active:

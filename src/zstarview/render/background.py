@@ -68,6 +68,7 @@ def format_overlay_info_lines(
     vmag_limit: float,
     *,
     include_vmag_limit: bool = False,
+    time_suffix: str | None = None,
 ) -> list[str]:
     """Return the static observation overlay text lines."""
 
@@ -88,9 +89,12 @@ def format_overlay_info_lines(
     try:
         local_tz = ZoneInfo(tz_name)
         local_dt = utc_time.to_datetime(timezone=local_tz)
-        lines.append(local_dt.strftime("%Y-%m-%d %H:%M:%S %Z"))
+        time_line = local_dt.strftime("%Y-%m-%d %H:%M:%S %Z")
     except Exception:
-        lines.append(utc_time.to_datetime().strftime("%Y-%m-%d %H:%M:%S UTC"))
+        time_line = utc_time.to_datetime().strftime("%Y-%m-%d %H:%M:%S UTC")
+    if time_suffix:
+        time_line = f"{time_line}  {time_suffix}"
+    lines.append(time_line)
 
     lines = build_location_info_lines(
         viewer_data.city_name,

@@ -22,6 +22,7 @@ from ..types import (
 )
 from ..water_overlay import WaterOverlayPoint
 from .dinosaur_mode import DinosaurEasterEggSession
+from .timelapse_preview import TimelapsePreviewSession
 
 
 @dataclass
@@ -99,3 +100,4 @@ class SkyWindowState:
     precipitation_next_refresh_utc: datetime | None = None
     night_light_glow_profile: NightLightGlowProfile | None = None
     dinosaur_session: DinosaurEasterEggSession | None = None
+    timelapse_session: TimelapsePreviewSession | None = None

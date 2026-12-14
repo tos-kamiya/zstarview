@@ -51,6 +51,8 @@ from PySide6.QtWidgets import (
 from ..aircraft_constants import AIRCRAFT_REFRESH_INTERVAL_SECONDS
 from ..asterisms import ASTERISM_KEYS_BY_SOURCE_ID
 from ..astro import (  # noqa: F401 - calculate_visible_stars remains patchable here
+    build_icrs_to_altaz_matrix,
+    calculate_planets,
     calculate_visible_stars,
     radec_to_altaz,
 )
@@ -87,6 +89,7 @@ from ..render.pipeline import (
     compute_star_render_upscale_factor,
 )
 from ..render.qt_image import save_qimage_png
+from ..render.timelapse_preview import TimelapseRenderState
 from ..satellite_constants import (
     SATELLITE_ELEMENT_REFRESH_INTERVAL_SECONDS,
     SATELLITE_FAILURE_RETRY_SECONDS,
@@ -150,6 +153,10 @@ from .sky_worker import SkyDataWorker
 from .solar_hover_controller import SolarHoverController
 from .terrain_controller import TerrainHorizonController
 from .terrain_state import TerrainHorizonState
+from .timelapse_preview import (
+    DEFAULT_TIMELAPSE_CONFIG,
+    TimelapsePreviewSession,
+)
 from .tropical_cyclone_controller import TropicalCycloneController
 from .tropical_cyclone_state import TropicalCycloneState
 from .urban_outline_controller import UrbanOutlineController
@@ -298,6 +305,8 @@ class SkyWindowCoreMixin(
     initial_data_loaded = Signal()
     # Signal to request repaint safely from background threads.
     cloud_repaint_requested = Signal()
+    # Signal carrying prefetched timelapse solar-system samples back to the UI thread.
+    timelapse_planet_samples_ready = Signal(int, object)
     compute_star_render_surface_size = staticmethod(compute_star_render_surface_size)
     compute_star_render_upscale_factor = staticmethod(
         compute_star_render_upscale_factor
@@ -322,11 +331,19 @@ class SkyWindowCoreMixin(
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
+        self._stop_timelapse_preview()
         self._sync_display_updates_paused()
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
+        if event.type() in (
+            QEvent.Type.WindowDeactivate,
+            QEvent.Type.ActivationChange,
+        ) and not self.isActiveWindow():
+            self._stop_timelapse_preview()
         if event.type() == QEvent.Type.WindowStateChange:
+            if self.isMinimized():
+                self._stop_timelapse_preview()
             self._sync_display_updates_paused()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -363,6 +380,10 @@ class SkyWindowCoreMixin(
                 self._dinosaur_last_tick_monotonic = time.monotonic()
                 if not dinosaur_timer.isActive():
                     dinosaur_timer.start()
+        if paused:
+            stop_timelapse = getattr(self, "_stop_timelapse_preview", None)
+            if callable(stop_timelapse):
+                stop_timelapse()
         if not paused:
             self._on_scheduler_tick()
             self.request_client_update()
@@ -1178,6 +1199,16 @@ class SkyWindowCoreMixin(
         self._dinosaur_shortcut.setAutoRepeat(False)
         self._dinosaur_shortcut.activated.connect(self._on_dinosaur_shortcut_activated)
 
+        self._timelapse_config = DEFAULT_TIMELAPSE_CONFIG
+        self._timelapse_generation = 0
+        self._timelapse_render_state = None
+        self._timelapse_timer = QTimer(self)
+        self._timelapse_timer.setInterval(int(self._timelapse_config.tick_interval_ms))
+        self._timelapse_timer.timeout.connect(self._on_timelapse_timer_tick)
+        self.timelapse_planet_samples_ready.connect(
+            self._on_timelapse_planet_samples_ready
+        )
+
     def apply_startup_viewer_data(self, viewer_data: ViewerData) -> None:
         """Replace the temporary startup viewer data with the resolved location."""
         self.viewer_data = viewer_data
@@ -1596,6 +1627,164 @@ class SkyWindowCoreMixin(
         if session.advance(dt_s):
             self._stop_dinosaur_easter_egg()
             return
+        self.request_client_update()
+
+    def _timelapse_preview_active(self) -> bool:
+        return getattr(self.state, "timelapse_session", None) is not None
+
+    def _start_timelapse_preview(self) -> None:
+        """Start an F-key hold timelapse preview anchored at the current display time."""
+        if (
+            self._is_shutting_down
+            or self._timelapse_preview_active()
+            or self.state.celestial_data is None
+            or self.state.viewport_interaction_mode
+            or self.state.display_updates_paused
+            or self._startup_input_blocked()
+        ):
+            return
+        if getattr(self.state, "dinosaur_session", None) is not None:
+            self._stop_dinosaur_easter_egg()
+
+        start_time = self.state.dynamic_display_time or self._current_time_obj()
+        initial_planets = list(
+            self.state.dynamic_planets
+            if self.state.dynamic_planets is not None
+            else self.state.celestial_data.planets
+        )
+        lat_deg = float(self.viewer_data.location[0])
+        lon_deg = float(self.viewer_data.location[1])
+        observer_height_m = float(self.viewer_data.observer_height_m)
+
+        from astropy import units as u
+        from astropy.coordinates import EarthLocation
+
+        location = EarthLocation(
+            lat=lat_deg * u.deg,
+            lon=lon_deg * u.deg,
+            height=observer_height_m * u.m,
+        )
+        services = getattr(self, "_services", None)
+        if services is not None:
+            with services.native_work_lock:
+                base_matrix = build_icrs_to_altaz_matrix(start_time, location)
+        else:
+            base_matrix = build_icrs_to_altaz_matrix(start_time, location)
+
+        session = TimelapsePreviewSession.start(
+            start_time=start_time,
+            start_monotonic_s=time.monotonic(),
+            lat_deg=lat_deg,
+            lon_deg=lon_deg,
+            observer_height_m=observer_height_m,
+            star_catalog_np=self.star_catalog_np,
+            initial_planets=initial_planets,
+            subset_indices=getattr(self, "star_catalog_lod6_indices", None),
+            base_icrs_to_altaz=base_matrix,
+            config=self._timelapse_config,
+        )
+        self._timelapse_generation += 1
+        self.state.timelapse_session = session
+        self._timelapse_render_state = TimelapseRenderState(
+            config=self._timelapse_config
+        )
+        self._schedule_timelapse_planet_prefetch()
+        timelapse_timer = getattr(self, "_timelapse_timer", None)
+        if timelapse_timer is not None and not timelapse_timer.isActive():
+            timelapse_timer.start()
+        self.request_client_update()
+
+    def _stop_timelapse_preview(self) -> None:
+        """Immediately end the timelapse preview and restore normal rendering."""
+        timelapse_timer = getattr(self, "_timelapse_timer", None)
+        if timelapse_timer is not None and timelapse_timer.isActive():
+            timelapse_timer.stop()
+        was_active = getattr(self.state, "timelapse_session", None) is not None
+        if not was_active:
+            return
+        self._timelapse_generation += 1
+        self.state.timelapse_session = None
+        self._timelapse_render_state = None
+        self.request_client_update()
+
+    def _on_timelapse_timer_tick(self) -> None:
+        session = getattr(self.state, "timelapse_session", None)
+        if (
+            session is None
+            or self._is_shutting_down
+            or bool(self.state.display_updates_paused)
+            or QApplication.activePopupWidget() is not None
+            or not self.isActiveWindow()
+        ):
+            self._stop_timelapse_preview()
+            return
+        session.advance_to_monotonic(time.monotonic())
+        self._schedule_timelapse_planet_prefetch()
+        self.request_client_update()
+
+    def _schedule_timelapse_planet_prefetch(self) -> None:
+        session = getattr(self.state, "timelapse_session", None)
+        services = getattr(self, "_services", None)
+        if session is None or services is None or self._is_shutting_down:
+            return
+        offsets = session.next_planet_prefetch_times()
+        if not offsets:
+            return
+        generation = int(self._timelapse_generation)
+        sample_times = [
+            (offset_s, session.time_at_elapsed(offset_s)) for offset_s in offsets
+        ]
+        lat_deg = float(session.lat_deg)
+        lon_deg = float(session.lon_deg)
+        observer_height_m = float(session.observer_height_m)
+        view_center = (
+            float(self.state.render_view_center[0]),
+            float(self.state.render_view_center[1]),
+        )
+        content_fov_deg = float(self.viewer_data.content_fov_deg)
+
+        def _worker() -> None:
+            try:
+                computed: list[tuple[float, list[Any]]] = []
+                with services.native_work_lock:
+                    ephemeris = services.ephemeris.load()
+                    for offset_s, t_obj in sample_times:
+                        if self._is_shutting_down or generation != self._timelapse_generation:
+                            return
+                        bodies = calculate_planets(
+                            lat_deg,
+                            lon_deg,
+                            observer_height_m,
+                            t_obj,
+                            view_center,
+                            ephemeris,
+                            content_fov_deg=content_fov_deg,
+                        )
+                        computed.append((offset_s, bodies))
+                self.timelapse_planet_samples_ready.emit(generation, computed)
+            except Exception:
+                logger.warning("Timelapse planet prefetch failed", exc_info=True)
+                self.timelapse_planet_samples_ready.emit(generation, None)
+
+        try:
+            services.submit(_worker)
+        except RuntimeError:
+            session.mark_planet_prefetch_failed()
+
+    def _on_timelapse_planet_samples_ready(
+        self,
+        generation: int,
+        payload: object,
+    ) -> None:
+        if int(generation) != int(self._timelapse_generation):
+            return
+        session = getattr(self.state, "timelapse_session", None)
+        if session is None:
+            return
+        if payload is None:
+            session.mark_planet_prefetch_failed()
+            return
+        session.add_planet_samples(payload)  # type: ignore[arg-type]
         self.request_client_update()
 
     def _reset_landscape_annotation_fade(self) -> None:
@@ -2185,6 +2374,12 @@ class SkyWindowCoreMixin(
                 self._viewport_interaction_idle_timer.stop()
             if hasattr(self, "_dinosaur_timer") and self._dinosaur_timer.isActive():
                 self._dinosaur_timer.stop()
+            if hasattr(self, "_timelapse_timer") and self._timelapse_timer.isActive():
+                self._timelapse_timer.stop()
+            state = getattr(self, "state", None)
+            if state is not None and hasattr(state, "timelapse_session"):
+                state.timelapse_session = None
+            self._timelapse_render_state = None
         finally:
             self._hide_shutdown_message()
 

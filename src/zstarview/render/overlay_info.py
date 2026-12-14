@@ -53,6 +53,7 @@ def draw_overlay_info(
     draw_static_info: bool = True,
     draw_hover_info: bool = True,
     draw_simplified_satellite_labels: bool = False,
+    time_suffix: str | None = None,
     draw_outlined_text_func: Callable[..., None],
     text_bounds_at_baseline_func: Callable[[str, QFont, QPointF], QRectF],
 ) -> None:
@@ -94,7 +95,12 @@ def draw_overlay_info(
                 float(viewport_width) - 2.0 * line_spacing,
             )
         ]
-        for line in format_overlay_info_lines(celestial_data, viewer_data, vmag_limit)
+        for line in format_overlay_info_lines(
+            celestial_data,
+            viewer_data,
+            vmag_limit,
+            time_suffix=time_suffix,
+        )
     ]
     static_height = (
         float(max(0, len(static_line_groups) - 1) * line_height)

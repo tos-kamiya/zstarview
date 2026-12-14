@@ -439,6 +439,7 @@ def render_hud_overlay_into_painter(
                     label_candidates=label_candidates or [],
                     status_message=hud.status_message,
                     mode_status_message=hud.mode_status_message,
+                    time_suffix=hud.time_suffix,
                 )
             painter.restore()
         if hud.status_message:
@@ -548,7 +549,7 @@ def render_hud_overlay_into_painter(
             style=style,
             highlighted_object=highlighted_object,
         )
-    if not simplified_view_active and not _landscape_mode(hud):
+    if (not simplified_view_active or hud.time_suffix) and not _landscape_mode(hud):
         static_label_candidates = (
             label_candidates if label_candidates is not None else []
         )
@@ -566,6 +567,7 @@ def render_hud_overlay_into_painter(
             label_candidates=static_label_candidates,
             status_message=hud.status_message,
             mode_status_message=hud.mode_status_message,
+            time_suffix=hud.time_suffix,
         )
     if hud.status_message:
         render_text._draw_status_line_text(
@@ -1082,6 +1084,7 @@ def _draw_static_observation_overlay(
     label_candidates: list[dict[str, Any]],
     status_message: str | None = None,
     mode_status_message: str | None = None,
+    time_suffix: str | None = None,
 ) -> None:
     if not style.show_observation_info:
         return
@@ -1114,6 +1117,7 @@ def _draw_static_observation_overlay(
         theme=style.theme,
         draw_static_info=True,
         draw_hover_info=False,
+        time_suffix=time_suffix,
         draw_outlined_text_func=render_text.draw_outlined_text,
         text_bounds_at_baseline_func=render_text._text_bounds_at_baseline,
     )

@@ -21,6 +21,7 @@ from ..render import pipeline as shared_pipeline
 from ..render import satellites as render_satellites
 from ..render import stars as render_stars
 from ..render import text as render_text
+from ..render import timelapse_preview as render_timelapse_preview
 from ..render import tropical_cyclones as render_tropical_cyclones
 from ..render.pipeline import (
     FrameContext,
@@ -278,6 +279,57 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
             render_fn=render_present_frame,
             cache_key_attr="_present_frame_cache_key" + cache_suffix,
             cache_image_attr="_present_frame_cache_image" + cache_suffix,
+        )
+
+    def _render_timelapse_frame_image(
+        self,
+        *,
+        session: Any,
+        frame: FrameContext,
+        render_inputs: RenderInputs,
+    ) -> tuple[QImage, FrameContext, RenderInputs, list[dict[str, Any]]]:
+        """Render a timelapse frame using isolated caches so normal caches stay intact."""
+        render_state = getattr(self, "_timelapse_render_state", None)
+        if render_state is None:
+            render_state = render_timelapse_preview.TimelapseRenderState(
+                config=session.config
+            )
+            self._timelapse_render_state = render_state
+
+        tl_frame, tl_scene, tl_style, tl_hud, _planets = (
+            render_timelapse_preview.build_timelapse_render_inputs(
+                session=session,
+                base_frame=frame,
+                base_scene=render_inputs.scene,
+                base_style=render_inputs.style,
+                base_hud=render_inputs.hud,
+                render_state=render_state,
+            )
+        )
+        size = self.client_size()
+        image = render_state.ensure_frame_image(size.width(), size.height())
+        label_candidates: list[dict[str, Any]] = []
+        frame_painter = QPainter(image)
+        frame_painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        frame_painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        try:
+            render_timelapse_preview.render_timelapse_scene_into_painter(
+                frame_painter,
+                session=session,
+                frame=tl_frame,
+                scene=tl_scene,
+                style=tl_style,
+                hud=tl_hud,
+                render_state=render_state,
+                label_candidates=label_candidates,
+            )
+        finally:
+            frame_painter.end()
+        return (
+            image,
+            tl_frame,
+            RenderInputs(scene=tl_scene, style=tl_style, hud=tl_hud),
+            label_candidates,
         )
 
     def _render_cached_star_surface_image(
@@ -1246,6 +1298,35 @@ class SkyWindowRenderMixin(SkyWindowRenderCacheMixin):
 
         frame = self._frame_context_for_render(viewport_rect=self.client_rect())
         geometry = frame.geometry
+        timelapse_session = getattr(self.state, "timelapse_session", None)
+        if timelapse_session is not None:
+            render_inputs = self._render_inputs(celestial_data=celestial_data)
+            present_frame, tl_frame, tl_inputs, tl_labels = (
+                self._render_timelapse_frame_image(
+                    session=timelapse_session,
+                    frame=frame,
+                    render_inputs=render_inputs,
+                )
+            )
+            display_frame = self._display_frame_image(present_frame)
+            painter.drawImage(0, 0, display_frame)
+            render_hud_overlay_into_painter(
+                painter,
+                frame=tl_frame,
+                scene=tl_inputs.scene,
+                style=tl_inputs.style,
+                hud=tl_inputs.hud,
+                highlighted_object=None,
+                highlighted_dso=None,
+                highlighted_satellite=None,
+                highlighted_tropical_cyclone=None,
+                external_moon_image=None,
+                external_solar_image=None,
+                label_candidates=tl_labels,
+                search_overlay_target=None,
+            )
+            return
+
         frame_key = self._render_frame_cache_key(
             frame=frame,
             celestial_data=celestial_data,

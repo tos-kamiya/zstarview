@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from ..astro import DeepSkyCatalogArrays, StarCatalogArrays
     from ..clouddisc.core import CloudDisc
     from ..paths import ThemeStyle
+    from ..render.timelapse_preview import TimelapseRenderState
     from ..types import StarCatalogMeta, ViewerData
     from .aircraft_controller import AircraftController
     from .aircraft_state import AircraftState
@@ -118,6 +119,11 @@ class SkyWindowSharedState(SkyWindowSharedMethods):
 
     # Wireframe dinosaur Easter egg timer state.
     _dinosaur_last_tick_monotonic: float | None
+
+    # Timelapse preview timer and dedicated render cache state.
+    _timelapse_timer: QTimer
+    _timelapse_render_state: TimelapseRenderState | None
+    _timelapse_generation: int
     _dinosaur_timer: QTimer
     _dinosaur_shortcut: QShortcut
 
