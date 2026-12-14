@@ -1,4 +1,4 @@
-"""Dedicated renderer and adaptive caches for F-key hold timelapse preview."""
+"""Dedicated afterimage-buffer renderer and adaptive caches for F-key hold timelapse preview."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 from PySide6.QtCore import QLineF, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 
 from ..gui.composite import SkyCompositorCache
 from ..gui.timelapse_preview import (
@@ -18,13 +18,7 @@ from ..gui.timelapse_preview import (
     TimelapsePreviewSession,
 )
 from ..night_lights import sky_disc_ambient_sun_altitude_factor
-from ..types import (
-    CelestialData,
-    PlanetBody,
-    ScreenGeometry,
-    ViewerData,
-    ViewProjection,
-)
+from ..types import CelestialData, PlanetBody, ScreenGeometry, ViewerData, ViewProjection
 from . import molecular_cloud_overlay as render_molecular_cloud_overlay
 from . import pipeline as shared_pipeline
 from . import sky_disc as render_sky_disc
@@ -33,7 +27,7 @@ from . import time_of_day_marker as render_time_of_day_marker
 from . import zstarview_pipeline
 from .aerosol_profile import bundled_aod550_or_default
 from .molecular_cloud_constants import MOLECULAR_CLOUD_GAMMA
-from .photometry import bv_to_rgb_vectorized, planet_marker_color
+from .photometry import planet_marker_color
 from .qt_image import np_rgba_to_qimage
 from .render_types import FrameContext, RenderHudState, RenderSceneData, RenderStyle
 
@@ -41,19 +35,16 @@ from .render_types import FrameContext, RenderHudState, RenderSceneData, RenderS
 MOON_TRAIL_RGB: tuple[int, int, int] = (225, 232, 245)
 SUN_MOON_BODY_NAMES: frozenset[str] = frozenset({"sun", "moon"})
 ALPHA_CHANNEL_MAX = 255
+U8_LUT_SIZE = 256
 MIN_RENDER_DIM_PX = 2
 MIN_VISIBLE_SEGMENT_ALPHA = 2
 ANGULAR_LENGTH_EPSILON = 1.0e-12
-ELAPSED_SPAN_EPSILON = 1.0e-9
 TIME_OF_DAY_MARKER_MAX_ALT_DEG = 3.0
 TIME_OF_DAY_MARKER_SAMPLE_COUNT = 4
 SIMPLIFIED_STAR_TRAIL_ALPHA_SCALE = 0.85
 LANDSCAPE_TIMELAPSE_ANNOTATION_OPACITY = 1.0
 MOON_LOCAL_FALLBACK_STYLE = "sphere"
 MOON_EXTERNAL_IMAGE_STYLE = "image"
-STAR_TRAIL_BRIGHT_TIER_ALPHA_SCALE = 1.0
-STAR_TRAIL_FAINT_TIER_ALPHA_SCALE = 0.55
-TERRAIN_HORIZON_CLIP_MIN_POINTS = 3
 BRIGHT_STAR_DIAMOND_VMAG_LIMIT = 2.0
 BRIGHT_STAR_DIAMOND_VMAG_CLIP_MAX = 4.0
 BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG = 0.12
@@ -61,6 +52,7 @@ LARGE_STAR_OUTLINE_MIN_SIZE_PX = 7
 LARGE_STAR_OUTLINE_WIDTH_PX = 2.0
 DIAMOND_OUTLINE_WIDTH_PX = 1.0
 FAINT_STAR_POINT_QUANTIZE_MASK = 0xF8
+TRAIL_COLOR_QUANTIZE_MASK = 0xF0
 
 
 def _compute_scaled_grid_size(
@@ -147,329 +139,366 @@ def project_altaz_arrays_to_screen(
     return px, py, in_fov
 
 
-def segment_trail_points(
-    px_series: np.ndarray,
-    py_series: np.ndarray,
-    in_fov_series: np.ndarray,
-    progress_series: np.ndarray,
-    *,
-    max_jump_px: float,
-) -> list[list[tuple[float, float, float]]]:
-    """Split one body's projected trail into contiguous drawable polylines.
+def build_decay_lut(decay_factor: float, *, min_step: int = 1) -> np.ndarray:
+    """Build a monotonic 256-entry uint8 LUT that decays premultiplied pixels cleanly to 0.
 
-    Breaks segments whenever a point leaves ``content_fov_deg`` or jumps across
-    the viewport by more than ``max_jump_px``.
+    Preserves the premultiplied-alpha invariant (c <= a => lut[c] <= lut[a])
+    and prevents 8-bit quantization stalling by subtracting at least ``min_step``
+    from every non-zero value.
     """
-    n_pts = int(px_series.shape[0])
-    if n_pts < 2:
-        return []
-    max_jump_sq = float(max_jump_px) * float(max_jump_px)
-    polylines: list[list[tuple[float, float, float]]] = []
-    current: list[tuple[float, float, float]] = []
-    for idx in range(n_pts):
-        if not bool(in_fov_series[idx]):
-            if len(current) >= 2:
-                polylines.append(current)
-            current = []
-            continue
-        x = float(px_series[idx])
-        y = float(py_series[idx])
-        p = float(progress_series[idx])
-        if not (math.isfinite(x) and math.isfinite(y)):
-            if len(current) >= 2:
-                polylines.append(current)
-            current = []
-            continue
-        if current:
-            dx = x - current[-1][0]
-            dy = y - current[-1][1]
-            if (dx * dx + dy * dy) > max_jump_sq:
-                if len(current) >= 2:
-                    polylines.append(current)
-                current = [(x, y, p)]
-                continue
-        current.append((x, y, p))
-    if len(current) >= 2:
-        polylines.append(current)
-    return polylines
+    factor = max(0.0, min(1.0, float(decay_factor)))
+    step = max(1, int(min_step))
+    lut = np.zeros(U8_LUT_SIZE, dtype=np.uint8)
+    for v in range(1, U8_LUT_SIZE):
+        decayed = min(int(round(v * factor)), v - step)
+        lut[v] = max(0, min(ALPHA_CHANNEL_MAX, decayed))
+    return lut
 
 
-def _gradient_alpha(
-    progress: float,
+def _star_rgb_to_qcolor(
+    red_f: float,
+    green_f: float,
+    blue_f: float,
     *,
-    base_alpha: float,
-    config: TimelapsePreviewConfig,
-) -> int:
-    u = max(0.0, min(1.0, float(progress)))
-    min_f = max(0.0, min(1.0, float(config.trail_min_alpha_factor)))
-    factor = min_f + (1.0 - min_f) * (u ** float(config.trail_gradient_exponent))
-    return int(round(max(0.0, min(1.0, float(base_alpha) * factor)) * ALPHA_CHANNEL_MAX))
-
-
-def _draw_gradient_polylines(
-    painter: QPainter,
-    polylines: list[list[tuple[float, float, float]]],
-    *,
-    rgb: tuple[int, int, int],
-    base_alpha: float,
-    line_width_px: float,
-    config: TimelapsePreviewConfig,
-) -> None:
-    if not polylines or base_alpha <= 0.0:
-        return
-    pen = QPen()
-    pen.setWidthF(max(0.5, float(line_width_px)))
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    red, green, blue = rgb
-    for poly in polylines:
-        for idx in range(len(poly) - 1):
-            x0, y0, p0 = poly[idx]
-            x1, y1, p1 = poly[idx + 1]
-            alpha_u8 = _gradient_alpha(
-                0.5 * (p0 + p1),
-                base_alpha=base_alpha,
-                config=config,
-            )
-            if alpha_u8 < MIN_VISIBLE_SEGMENT_ALPHA:
-                continue
-            pen.setColor(QColor(red, green, blue, alpha_u8))
-            painter.setPen(pen)
-            painter.drawLine(QPointF(x0, y0), QPointF(x1, y1))
-
-
-def draw_star_trails(
-    painter: QPainter,
-    *,
-    session: TimelapsePreviewSession,
-    viewer: ViewerData,
-    geometry: ScreenGeometry,
-    line_width_scale: float,
-    opacity_scale: float = 1.0,
-) -> None:
-    """Draw smooth diurnal-arc gradient trails for timelapse stars using batched drawLines."""
-    times, alts, azs = session.build_star_trail_series()
-    if times.size < 2 or alts.shape[1] == 0:
-        return
-
-    config = session.config
-    t_start = float(times[0])
-    t_span = max(ELAPSED_SPAN_EPSILON, float(times[-1]) - t_start)
-    progress = np.clip((times - t_start) / t_span, 0.0, 1.0)
-    mid_progress = 0.5 * (progress[:-1] + progress[1:])
-
-    px, py, in_fov = project_altaz_arrays_to_screen(
-        alts,
-        azs,
-        view_center=viewer.view_center,
-        edge_fov_deg=float(viewer.edge_fov_deg),
-        content_fov_deg=float(viewer.content_fov_deg),
-        geometry=geometry,
-    )
-
-    max_jump_px = float(geometry.radius) * float(config.max_screen_jump_radius_ratio)
-    max_jump_sq = max_jump_px * max_jump_px
-    dx = px[1:, :] - px[:-1, :]
-    dy = py[1:, :] - py[:-1, :]
-    seg_valid = (
-        in_fov[:-1, :]
-        & in_fov[1:, :]
-        & np.isfinite(dx)
-        & np.isfinite(dy)
-        & ((dx * dx + dy * dy) <= max_jump_sq)
-    )
-    if not np.any(seg_valid):
-        return
-
-    bucket_count = max(1, int(config.trail_gradient_buckets))
-    bucket_indices = np.clip(
-        np.floor(mid_progress * bucket_count).astype(np.int32),
-        0,
-        bucket_count - 1,
-    )
-    bv_rgb = bv_to_rgb_vectorized(session.trail_star_bv)
-    vmag = session.trail_star_vmag
-    is_bright_tier = vmag <= float(config.star_trail_bright_vmag_split)
-    base_alpha_limit = float(config.star_trail_base_alpha) * max(
-        0.0, min(1.0, float(opacity_scale))
-    )
-    scale = max(0.5, float(line_width_scale))
-    tier_widths = (
-        float(config.star_trail_min_width_px) * scale,
-        float(config.star_trail_max_width_px) * scale,
-    )
-    tier_alpha_scales = (
-        max(
-            float(config.star_trail_min_brightness_factor),
-            STAR_TRAIL_FAINT_TIER_ALPHA_SCALE,
-        ),
-        STAR_TRAIL_BRIGHT_TIER_ALPHA_SCALE,
-    )
-
-    seg_rows, seg_cols = np.nonzero(seg_valid)
-    x0_arr = px[seg_rows, seg_cols]
-    y0_arr = py[seg_rows, seg_cols]
-    x1_arr = px[seg_rows + 1, seg_cols]
-    y1_arr = py[seg_rows + 1, seg_cols]
-
-    # Group segments by (tier, bucket, rgb) so Qt draws all lines in each batch in C++
-    batches: dict[tuple[int, int, int, int, int], list[QLineF]] = {}
-    rows_list = seg_rows.tolist()
-    cols_list = seg_cols.tolist()
-    x0_list = x0_arr.tolist()
-    y0_list = y0_arr.tolist()
-    x1_list = x1_arr.tolist()
-    y1_list = y1_arr.tolist()
-    bright_list = is_bright_tier.tolist()
-    bucket_list = bucket_indices.tolist()
-    r_list = bv_rgb[:, 0].tolist()
-    g_list = bv_rgb[:, 1].tolist()
-    b_list = bv_rgb[:, 2].tolist()
-    for idx in range(len(rows_list)):
-        row = rows_list[idx]
-        col = cols_list[idx]
-        tier = 1 if bright_list[col] else 0
-        bucket = bucket_list[row]
-        key = (tier, bucket, r_list[col], g_list[col], b_list[col])
-        line = QLineF(x0_list[idx], y0_list[idx], x1_list[idx], y1_list[idx])
-        batch = batches.get(key)
-        if batch is None:
-            batches[key] = [line]
-        else:
-            batch.append(line)
-
-    painter.save()
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    try:
-        pen = QPen()
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        for (tier, bucket, red, green, blue), lines in batches.items():
-            bucket_progress = (float(bucket) + 0.5) / float(bucket_count)
-            alpha_u8 = _gradient_alpha(
-                bucket_progress,
-                base_alpha=base_alpha_limit * tier_alpha_scales[tier],
-                config=config,
-            )
-            if alpha_u8 < MIN_VISIBLE_SEGMENT_ALPHA:
-                continue
-            pen.setWidthF(max(0.5, tier_widths[tier]))
-            pen.setColor(QColor(red, green, blue, alpha_u8))
-            painter.setPen(pen)
-            painter.drawLines(lines)
-    finally:
-        painter.restore()
-
-
-def draw_star_trail_head_segments(
-    painter: QPainter,
-    *,
-    session: TimelapsePreviewSession,
-    viewer: ViewerData,
-    geometry: ScreenGeometry,
-    from_alt_deg: np.ndarray,
-    from_az_deg: np.ndarray,
-    line_width_scale: float,
-    opacity_scale: float = 1.0,
-) -> None:
-    """Draw only the leading segment from the cached trail timestamp to t_now."""
-    cur_alt, cur_az = session.current_trail_star_altaz
-    if cur_alt.size == 0 or from_alt_deg.size != cur_alt.size:
-        return
-    config = session.config
-    alts = np.stack((from_alt_deg, cur_alt), axis=0)
-    azs = np.stack((from_az_deg, cur_az), axis=0)
-    px, py, in_fov = project_altaz_arrays_to_screen(
-        alts,
-        azs,
-        view_center=viewer.view_center,
-        edge_fov_deg=float(viewer.edge_fov_deg),
-        content_fov_deg=float(viewer.content_fov_deg),
-        geometry=geometry,
-    )
-    max_jump_px = float(geometry.radius) * float(config.max_screen_jump_radius_ratio)
-    dx = px[1] - px[0]
-    dy = py[1] - py[0]
-    valid = (
-        in_fov[0]
-        & in_fov[1]
-        & np.isfinite(dx)
-        & np.isfinite(dy)
-        & ((dx * dx + dy * dy) <= max_jump_px * max_jump_px)
-    )
-    if not np.any(valid):
-        return
-
-    bv_rgb = bv_to_rgb_vectorized(session.trail_star_bv)
-    is_bright = session.trail_star_vmag <= float(config.star_trail_bright_vmag_split)
-    base_alpha = float(config.star_trail_base_alpha) * max(
-        0.0, min(1.0, float(opacity_scale))
-    )
-    scale = max(0.5, float(line_width_scale))
-    tier_widths = (
-        float(config.star_trail_min_width_px) * scale,
-        float(config.star_trail_max_width_px) * scale,
-    )
-    tier_alpha_scales = (
-        max(
-            float(config.star_trail_min_brightness_factor),
-            STAR_TRAIL_FAINT_TIER_ALPHA_SCALE,
-        ),
-        STAR_TRAIL_BRIGHT_TIER_ALPHA_SCALE,
-    )
-
-    indices = np.nonzero(valid)[0].tolist()
-    batches: dict[tuple[int, int, int, int], list[QLineF]] = {}
-    for col in indices:
-        tier = 1 if bool(is_bright[col]) else 0
-        key = (tier, int(bv_rgb[col, 0]), int(bv_rgb[col, 1]), int(bv_rgb[col, 2]))
-        line = QLineF(
-            float(px[0, col]),
-            float(py[0, col]),
-            float(px[1, col]),
-            float(py[1, col]),
-        )
-        batch = batches.get(key)
-        if batch is None:
-            batches[key] = [line]
-        else:
-            batch.append(line)
-
-    painter.save()
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    try:
-        pen = QPen()
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        for (tier, red, green, blue), lines in batches.items():
-            alpha_u8 = _gradient_alpha(
-                1.0,
-                base_alpha=base_alpha * tier_alpha_scales[tier],
-                config=config,
-            )
-            if alpha_u8 < MIN_VISIBLE_SEGMENT_ALPHA:
-                continue
-            pen.setWidthF(max(0.5, tier_widths[tier]))
-            pen.setColor(QColor(red, green, blue, alpha_u8))
-            painter.setPen(pen)
-            painter.drawLines(lines)
-    finally:
-        painter.restore()
-
-
-def _star_rgb_to_qcolor(red_f: float, green_f: float, blue_f: float) -> QColor | None:
+    alpha_scale: float = 1.0,
+) -> QColor | None:
     """Convert premultiplied star RGB float channels to straight-alpha QColor matching stars.py."""
     r = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(red_f))))
     g = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(green_f))))
     b = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(blue_f))))
-    alpha = max(r, g, b)
-    if alpha <= 0:
+    raw_alpha = max(r, g, b)
+    if raw_alpha <= 0:
         return None
-    scale = float(ALPHA_CHANNEL_MAX) / float(alpha)
+    scale = float(ALPHA_CHANNEL_MAX) / float(raw_alpha)
+    out_alpha = int(
+        round(
+            max(0.0, min(1.0, float(alpha_scale))) * float(raw_alpha)
+        )
+    )
+    if out_alpha <= 0:
+        return None
     return QColor(
         min(ALPHA_CHANNEL_MAX, int(round(r * scale))),
         min(ALPHA_CHANNEL_MAX, int(round(g * scale))),
         min(ALPHA_CHANNEL_MAX, int(round(b * scale))),
-        alpha,
+        out_alpha,
     )
+
+
+class TimelapseTrailBuffer:
+    """Transparent afterimage accumulation buffer decayed by wall-clock half-life."""
+
+    def __init__(self, config: TimelapsePreviewConfig = DEFAULT_TIMELAPSE_CONFIG) -> None:
+        self.config = config
+        self._geom_key: tuple[object, ...] | None = None
+        self._image: QImage | None = None
+        self._last_decay_real_s: float = 0.0
+        self._last_star_alt: np.ndarray | None = None
+        self._last_star_az: np.ndarray | None = None
+        self._last_planet_altaz: dict[str, tuple[float, float]] = {}
+
+    @property
+    def image(self) -> QImage | None:
+        return self._image
+
+    def _reset(
+        self,
+        *,
+        geom_key: tuple[object, ...],
+        win_w: int,
+        win_h: int,
+        now_real_s: float,
+        star_alt: np.ndarray,
+        star_az: np.ndarray,
+        planets: list[PlanetBody],
+    ) -> QImage:
+        image = QImage(win_w, win_h, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        self._geom_key = geom_key
+        self._image = image
+        self._last_decay_real_s = float(now_real_s)
+        self._last_star_alt = star_alt.copy()
+        self._last_star_az = star_az.copy()
+        self._last_planet_altaz = {
+            body.name: (float(body.alt), float(body.az)) for body in planets
+        }
+        return image
+
+    def _apply_decay_if_due(self, now_real_s: float) -> bool:
+        if self._image is None:
+            return False
+        dt_real = float(now_real_s) - self._last_decay_real_s
+        interval = max(1.0e-3, float(self.config.trail_decay_interval_real_seconds))
+        if dt_real < interval:
+            return False
+        half_life = max(1.0e-3, float(self.config.trail_half_life_real_seconds))
+        factor = 0.5 ** (dt_real / half_life)
+        lut = build_decay_lut(
+            factor,
+            min_step=int(self.config.trail_min_decay_step_u8),
+        )
+        raw_bits = self._image.bits()
+        arr = np.frombuffer(raw_bits, dtype=np.uint8).reshape(
+            self._image.height(), self._image.bytesPerLine()
+        )
+        arr[:] = lut[arr]
+        self._last_decay_real_s = float(now_real_s)
+        return True
+
+    def update_and_get_image(
+        self,
+        *,
+        session: TimelapsePreviewSession,
+        celestial_data: CelestialData,
+        frame: FrameContext,
+        style: RenderStyle,
+        current_planets: list[PlanetBody],
+        line_width_scale: float,
+        opacity_scale: float = 1.0,
+    ) -> QImage:
+        """Decay accumulated trails and stamp the latest frame-to-frame motion."""
+        win_w = max(1, int(frame.viewport_rect.width()))
+        win_h = max(1, int(frame.viewport_rect.height()))
+        geom_key = (
+            win_w,
+            win_h,
+            frame.geometry.center,
+            frame.geometry.radius,
+            frame.viewer.view_center,
+            float(frame.viewer.edge_fov_deg),
+            float(frame.viewer.content_fov_deg),
+        )
+        now_real_s = session.elapsed_real_seconds
+        cur_star_alt, cur_star_az = session.current_trail_star_altaz
+        if (
+            self._image is None
+            or self._geom_key != geom_key
+            or self._last_star_alt is None
+            or self._last_star_az is None
+            or self._last_star_alt.size != cur_star_alt.size
+        ):
+            return self._reset(
+                geom_key=geom_key,
+                win_w=win_w,
+                win_h=win_h,
+                now_real_s=now_real_s,
+                star_alt=cur_star_alt,
+                star_az=cur_star_az,
+                planets=current_planets,
+            )
+
+        self._apply_decay_if_due(now_real_s)
+        self._stamp_motion_segments(
+            session=session,
+            celestial_data=celestial_data,
+            frame=frame,
+            style=style,
+            prev_star_alt=self._last_star_alt,
+            prev_star_az=self._last_star_az,
+            cur_star_alt=cur_star_alt,
+            cur_star_az=cur_star_az,
+            current_planets=current_planets,
+            line_width_scale=line_width_scale,
+            opacity_scale=opacity_scale,
+        )
+        self._last_star_alt = cur_star_alt.copy()
+        self._last_star_az = cur_star_az.copy()
+        self._last_planet_altaz = {
+            body.name: (float(body.alt), float(body.az)) for body in current_planets
+        }
+        return self._image
+
+    def _stamp_motion_segments(
+        self,
+        *,
+        session: TimelapsePreviewSession,
+        celestial_data: CelestialData,
+        frame: FrameContext,
+        style: RenderStyle,
+        prev_star_alt: np.ndarray,
+        prev_star_az: np.ndarray,
+        cur_star_alt: np.ndarray,
+        cur_star_az: np.ndarray,
+        current_planets: list[PlanetBody],
+        line_width_scale: float,
+        opacity_scale: float,
+    ) -> None:
+        assert self._image is not None
+        config = self.config
+        viewer = frame.viewer
+        geometry = frame.geometry
+        max_jump_px = float(geometry.radius) * float(config.max_screen_jump_radius_ratio)
+        max_jump_sq = max_jump_px * max_jump_px
+        scale = max(0.5, float(line_width_scale))
+
+        painter = QPainter(self._image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Lighten)
+        shared_pipeline._set_star_disc_clip(
+            painter,
+            geometry,
+            edge_fov_deg=float(viewer.edge_fov_deg),
+            content_fov_deg=float(viewer.content_fov_deg),
+        )
+        try:
+            # 1. Stamp star segments (all trail stars up to star_trail_vmag_limit)
+            if cur_star_alt.size > 0:
+                alts = np.stack((prev_star_alt, cur_star_alt), axis=0)
+                azs = np.stack((prev_star_az, cur_star_az), axis=0)
+                px, py, in_fov = project_altaz_arrays_to_screen(
+                    alts,
+                    azs,
+                    view_center=viewer.view_center,
+                    edge_fov_deg=float(viewer.edge_fov_deg),
+                    content_fov_deg=float(viewer.content_fov_deg),
+                    geometry=geometry,
+                )
+                dx = px[1] - px[0]
+                dy = py[1] - py[0]
+                valid = (
+                    in_fov[0]
+                    & in_fov[1]
+                    & np.isfinite(dx)
+                    & np.isfinite(dy)
+                    & ((dx * dx + dy * dy) <= max_jump_sq)
+                )
+                valid_indices = np.nonzero(valid)[0]
+                if valid_indices.size > 0:
+                    effective_limit = min(
+                        float(config.star_trail_vmag_limit),
+                        float(style.vmag_limit),
+                    )
+                    style_arrays = render_stars._star_style_arrays(
+                        celestial_data.stars,
+                        star_base_radius=float(style.star_base_radius),
+                        visibility_boost=float(style.star_visibility_boost),
+                        outline_bright_bodies=str(style.bright_bodies_mode) == "outline",
+                        outline_render_scale=float(line_width_scale),
+                        draw_vmag_limit=None,
+                        draw_vmag_min_exclusive=None,
+                    )
+                    if style_arrays is not None:
+                        vmag = session.trail_star_vmag
+                        body_indices = session.trail_star_local_indices
+                        star_colors = style_arrays.star_colors
+                        star_alpha_scale = float(config.star_trail_base_alpha) * max(
+                            0.0, min(1.0, float(opacity_scale))
+                        )
+                        bright_split = float(config.star_trail_bright_vmag_split)
+                        mid_split = float(config.star_trail_mid_vmag_split)
+                        tier_widths = (
+                            float(config.star_trail_faint_width_px) * scale,
+                            float(config.star_trail_mid_width_px) * scale,
+                            float(config.star_trail_bright_width_px) * scale,
+                        )
+                        batches: dict[tuple[int, int, int, int, int], list[QLineF]] = {}
+                        for col in valid_indices.tolist():
+                            mag = float(vmag[col])
+                            if mag > effective_limit:
+                                continue
+                            body_idx = int(body_indices[col])
+                            color = _star_rgb_to_qcolor(
+                                float(star_colors[body_idx, 0]),
+                                float(star_colors[body_idx, 1]),
+                                float(star_colors[body_idx, 2]),
+                                alpha_scale=star_alpha_scale,
+                            )
+                            if color is None or color.alpha() < MIN_VISIBLE_SEGMENT_ALPHA:
+                                continue
+                            tier = (
+                                2
+                                if mag <= bright_split
+                                else (1 if mag <= mid_split else 0)
+                            )
+                            key = (
+                                tier,
+                                color.red() & TRAIL_COLOR_QUANTIZE_MASK,
+                                color.green() & TRAIL_COLOR_QUANTIZE_MASK,
+                                color.blue() & TRAIL_COLOR_QUANTIZE_MASK,
+                                color.alpha() & TRAIL_COLOR_QUANTIZE_MASK,
+                            )
+                            line = QLineF(
+                                float(px[0, col]),
+                                float(py[0, col]),
+                                float(px[1, col]),
+                                float(py[1, col]),
+                            )
+                            batch = batches.get(key)
+                            if batch is None:
+                                batches[key] = [line]
+                            else:
+                                batch.append(line)
+
+                        pen = QPen()
+                        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                        for (tier, r, g, b, a), lines in batches.items():
+                            if a < MIN_VISIBLE_SEGMENT_ALPHA:
+                                continue
+                            painter.setRenderHint(
+                                QPainter.RenderHint.Antialiasing,
+                                tier > 0,
+                            )
+                            pen.setWidthF(max(0.5, tier_widths[tier]))
+                            pen.setColor(QColor(r, g, b, a))
+                            painter.setPen(pen)
+                            painter.drawLines(lines)
+                        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+            # 2. Stamp Sun / Moon / planet centerlines
+            planet_alpha_u8 = int(
+                round(
+                    max(0.0, min(1.0, float(config.planet_trail_base_alpha)))
+                    * ALPHA_CHANNEL_MAX
+                )
+            )
+            if planet_alpha_u8 >= MIN_VISIBLE_SEGMENT_ALPHA and current_planets:
+                pen = QPen()
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                for body in current_planets:
+                    prev_pos = self._last_planet_altaz.get(body.name)
+                    if prev_pos is None:
+                        continue
+                    alts = np.array([prev_pos[0], float(body.alt)], dtype=np.float64)
+                    azs = np.array([prev_pos[1], float(body.az)], dtype=np.float64)
+                    px, py, in_fov = project_altaz_arrays_to_screen(
+                        alts,
+                        azs,
+                        view_center=viewer.view_center,
+                        edge_fov_deg=float(viewer.edge_fov_deg),
+                        content_fov_deg=float(viewer.content_fov_deg),
+                        geometry=geometry,
+                    )
+                    if not (bool(in_fov[0]) and bool(in_fov[1])):
+                        continue
+                    dx = float(px[1] - px[0])
+                    dy = float(py[1] - py[0])
+                    if not (math.isfinite(dx) and math.isfinite(dy)):
+                        continue
+                    if (dx * dx + dy * dy) > max_jump_sq:
+                        continue
+                    if body.name == "moon":
+                        red, green, blue = MOON_TRAIL_RGB
+                    else:
+                        col_q = planet_marker_color(body.name)
+                        red, green, blue = col_q.red(), col_q.green(), col_q.blue()
+                    width_px = (
+                        float(config.sun_moon_trail_width_px)
+                        if body.name in SUN_MOON_BODY_NAMES
+                        else float(config.planet_trail_width_px)
+                    ) * scale
+                    pen.setWidthF(max(0.5, width_px))
+                    pen.setColor(QColor(red, green, blue, planet_alpha_u8))
+                    painter.setPen(pen)
+                    painter.drawLine(
+                        QLineF(
+                            float(px[0]),
+                            float(py[0]),
+                            float(px[1]),
+                            float(py[1]),
+                        )
+                    )
+        finally:
+            painter.end()
 
 
 def draw_timelapse_star_bodies(
@@ -482,7 +511,7 @@ def draw_timelapse_star_bodies(
     style: RenderStyle,
     line_width_scale: float,
 ) -> None:
-    """Direct QPainter rendering for bright stars at t_now matching normal star sizing and shapes."""
+    """Direct QPainter rendering for stars at t_now matching normal star sizing and shapes."""
     stars = celestial_data.stars
     if stars["alt"].size == 0:
         return
@@ -556,7 +585,6 @@ def draw_timelapse_star_bodies(
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     try:
-        # 1. Batch 1px faint stars by quantized RGBA via drawPoints; draw >=2px as rects
         point_batches: dict[tuple[int, int, int, int], list[QPoint]] = {}
         for idx in vis_list:
             mag = float(vmag_list[idx])
@@ -569,7 +597,6 @@ def draw_timelapse_star_bodies(
             if color is None:
                 continue
             if sz == 1:
-                # Quantize faint point colors slightly (step 8) to maximize batching
                 rgba_key = (
                     color.red() & FAINT_STAR_POINT_QUANTIZE_MASK,
                     color.green() & FAINT_STAR_POINT_QUANTIZE_MASK,
@@ -604,7 +631,6 @@ def draw_timelapse_star_bodies(
                 painter.setPen(point_pen)
                 painter.drawPoints(points)
 
-        # 2. Bright-star diamond emphasis (vmag <= 2.0), matching stars.py
         diamond_scale = (
             render_stars._OUTLINE_DIAMOND_SCALE
             if outline_bright_bodies
@@ -658,82 +684,6 @@ def draw_timelapse_star_bodies(
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(color)
                 painter.drawPolygon(diamond)
-    finally:
-        painter.restore()
-
-
-def draw_planet_trails(
-    painter: QPainter,
-    *,
-    session: TimelapsePreviewSession,
-    viewer: ViewerData,
-    geometry: ScreenGeometry,
-    line_width_scale: float,
-    opacity_scale: float = 1.0,
-) -> None:
-    """Draw smooth orbital/diurnal gradient trails for Sun, Moon, and planets."""
-    trails = session.build_planet_trail_series(
-        view_center=viewer.view_center,
-        content_fov_deg=float(viewer.content_fov_deg),
-    )
-    if not trails:
-        return
-
-    config = session.config
-    max_jump_px = float(geometry.radius) * float(config.max_screen_jump_radius_ratio)
-    base_alpha = float(config.planet_trail_base_alpha) * max(
-        0.0, min(1.0, float(opacity_scale))
-    )
-
-    painter.save()
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    try:
-        for body_name, samples in trails.items():
-            if len(samples) < 2:
-                continue
-            times = np.asarray([pt[0] for pt in samples], dtype=np.float64)
-            alts = np.asarray([pt[1] for pt in samples], dtype=np.float64)
-            azs = np.asarray([pt[2] for pt in samples], dtype=np.float64)
-            t_start = float(times[0])
-            t_span = max(ELAPSED_SPAN_EPSILON, float(times[-1]) - t_start)
-            progress = np.clip((times - t_start) / t_span, 0.0, 1.0)
-            px, py, in_fov = project_altaz_arrays_to_screen(
-                alts,
-                azs,
-                view_center=viewer.view_center,
-                edge_fov_deg=float(viewer.edge_fov_deg),
-                content_fov_deg=float(viewer.content_fov_deg),
-                geometry=geometry,
-            )
-            if not np.any(in_fov):
-                continue
-            polylines = segment_trail_points(
-                px,
-                py,
-                in_fov,
-                progress,
-                max_jump_px=max_jump_px,
-            )
-            if not polylines:
-                continue
-            if body_name == "moon":
-                rgb = MOON_TRAIL_RGB
-            else:
-                color = planet_marker_color(body_name)
-                rgb = (color.red(), color.green(), color.blue())
-            width_px = (
-                float(config.sun_moon_trail_width_px)
-                if body_name in SUN_MOON_BODY_NAMES
-                else float(config.planet_trail_width_px)
-            ) * max(0.5, float(line_width_scale))
-            _draw_gradient_polylines(
-                painter,
-                polylines,
-                rgb=rgb,
-                base_alpha=base_alpha,
-                line_width_px=width_px,
-                config=config,
-            )
     finally:
         painter.restore()
 
@@ -961,7 +911,7 @@ class TimelapseDiffuseSkyCache:
         opacity: float,
         ignore_sun_fade: bool = False,
     ) -> QImage | None:
-        """Return a low-res premultiplied QImage ready for GPU/Qt SmoothPixmapTransform Plus blit."""
+        """Return a low-res premultiplied QImage ready for SmoothPixmapTransform Plus blit."""
         if float(opacity) <= 0.0:
             return None
         if not ignore_sun_fade and (
@@ -1169,6 +1119,7 @@ class TimelapseRenderState:
         self.sky_disc_cache = TimelapseSkyDiscCache(config=config)
         self.diffuse_sky_cache = TimelapseDiffuseSkyCache(config=config)
         self.ground_cache = TimelapseGroundForegroundCache(config=config)
+        self.trail_buffer = TimelapseTrailBuffer(config=config)
         self._frame_image: QImage | None = None
         self._static_bg_key: tuple[object, ...] | None = None
         self._static_bg_image: QImage | None = None
@@ -1176,13 +1127,6 @@ class TimelapseRenderState:
         self._sky_base_image: QImage | None = None
         self._guides_key: tuple[object, ...] | None = None
         self._guides_image: QImage | None = None
-        self._terrain_clip_key: tuple[object, ...] | None = None
-        self._terrain_clip_path: QPainterPath | None = None
-        self._star_trail_cache_key: tuple[object, ...] | None = None
-        self._star_trail_cache_elapsed: float = -1.0
-        self._star_trail_cache_image: QImage | None = None
-        self._star_trail_cache_alt: np.ndarray | None = None
-        self._star_trail_cache_az: np.ndarray | None = None
 
     def ensure_frame_image(self, width: int, height: int) -> QImage:
         w = max(1, int(width))
@@ -1308,7 +1252,8 @@ class TimelapseRenderState:
             None
             if sun_altaz is None
             else round(
-                float(sun_altaz[0]) / max(0.25, float(self.config.sky_disc_sun_alt_step_deg))
+                float(sun_altaz[0])
+                / max(0.25, float(self.config.sky_disc_sun_alt_step_deg))
             )
         )
         quantized_nl = round(float(effective_night_light_opacity), 3)
@@ -1386,63 +1331,6 @@ class TimelapseRenderState:
         self._sky_base_image = image
         return image
 
-    def get_or_build_star_trails_layer(
-        self,
-        *,
-        session: TimelapsePreviewSession,
-        frame: FrameContext,
-        line_width_scale: float,
-        opacity_scale: float,
-    ) -> tuple[QImage, np.ndarray | None, np.ndarray | None]:
-        """Cache full star-trail history and refresh periodically; callers draw leading tip."""
-        win_w = max(1, int(frame.viewport_rect.width()))
-        win_h = max(1, int(frame.viewport_rect.height()))
-        geom_key = (
-            win_w,
-            win_h,
-            frame.geometry.center,
-            frame.geometry.radius,
-            frame.viewer.view_center,
-            round(float(line_width_scale), 3),
-            round(float(opacity_scale), 3),
-        )
-        now_t = float(session.elapsed_virtual_seconds)
-        step_s = max(1.0, float(self.config.star_trail_cache_step_seconds))
-        if (
-            self._star_trail_cache_image is not None
-            and self._star_trail_cache_key == geom_key
-            and self._star_trail_cache_elapsed >= 0.0
-            and (now_t - self._star_trail_cache_elapsed) < step_s
-        ):
-            return (
-                self._star_trail_cache_image,
-                self._star_trail_cache_alt,
-                self._star_trail_cache_az,
-            )
-
-        image = QImage(win_w, win_h, QImage.Format.Format_ARGB32_Premultiplied)
-        image.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        try:
-            draw_star_trails(
-                painter,
-                session=session,
-                viewer=frame.viewer,
-                geometry=frame.geometry,
-                line_width_scale=line_width_scale,
-                opacity_scale=opacity_scale,
-            )
-        finally:
-            painter.end()
-        trail_alt, trail_az = session.current_trail_star_altaz
-        self._star_trail_cache_key = geom_key
-        self._star_trail_cache_elapsed = now_t
-        self._star_trail_cache_image = image
-        self._star_trail_cache_alt = trail_alt.copy()
-        self._star_trail_cache_az = trail_az.copy()
-        return image, self._star_trail_cache_alt, self._star_trail_cache_az
-
 
 def build_timelapse_render_inputs(
     *,
@@ -1491,7 +1379,6 @@ def build_timelapse_render_inputs(
         aerosol_optical_depth=aod,
     )
 
-    # Local moon rendering only; never trigger external image fetches in timelapse.
     effective_moon_style = (
         MOON_LOCAL_FALLBACK_STYLE
         if str(base_style.moon_style) == MOON_EXTERNAL_IMAGE_STYLE
@@ -1558,7 +1445,7 @@ def render_timelapse_scene_into_painter(
     render_state: TimelapseRenderState,
     label_candidates: list[dict[str, Any]],
 ) -> None:
-    """Render one complete timelapse preview base+bodies+trails frame."""
+    """Render one complete timelapse preview frame using the afterimage trail buffer."""
     simplified_view_active = shared_pipeline._simplified_view_active(hud)
     landscape_mode = shared_pipeline._landscape_mode(hud)
     win_w = max(1, int(frame.viewport_rect.width()))
@@ -1577,7 +1464,7 @@ def render_timelapse_scene_into_painter(
     )
     painter.drawImage(0, 0, static_bg)
 
-    # 2. Cached sky disc + Earth guide + night lights (rebuilt only when sun moves enough)
+    # 2. Cached sky disc + Earth guide + night lights
     sun_altaz = shared_pipeline._sun_altaz(scene.celestial_data)
     sun_alt_deg = shared_pipeline._sun_alt_deg(scene.celestial_data)
     solar_night_light_factor = (
@@ -1675,7 +1562,7 @@ def render_timelapse_scene_into_painter(
             ),
         )
 
-    # 5. Cached guides (horizon, celestial equator, directions, poles; no asterisms/DSO)
+    # 5. Cached guides
     guides_img = render_state.get_or_build_guides_layer(
         frame=frame,
         scene=scene,
@@ -1684,7 +1571,7 @@ def render_timelapse_scene_into_painter(
     )
     painter.drawImage(0, 0, guides_img)
 
-    # 6. Adaptive ground foreground (terrain ridges, water, roads, urban outlines; no precipitation)
+    # 6. Adaptive ground foreground (terrain ridges, water, roads, urban outlines)
     ground_image = render_state.ground_cache.render(
         frame=frame,
         scene=scene,
@@ -1693,50 +1580,22 @@ def render_timelapse_scene_into_painter(
     )
     painter.drawImage(0, 0, ground_image)
 
-    # 7. Celestial trails (stars + solar system) clipped to content FOV disc
-    painter.save()
-    shared_pipeline._set_star_disc_clip(
-        painter,
-        frame.geometry,
-        edge_fov_deg=float(frame.viewer.edge_fov_deg),
-        content_fov_deg=float(frame.viewer.content_fov_deg),
+    # 7. Afterimage trail buffer (stars + Sun/Moon/planet centerlines)
+    trail_opacity_scale = (
+        SIMPLIFIED_STAR_TRAIL_ALPHA_SCALE if simplified_view_active else 1.0
     )
-    try:
-        trail_opacity_scale = (
-            SIMPLIFIED_STAR_TRAIL_ALPHA_SCALE if simplified_view_active else 1.0
-        )
-        star_trails_img, cached_alt, cached_az = (
-            render_state.get_or_build_star_trails_layer(
-                session=session,
-                frame=frame,
-                line_width_scale=line_width_scale,
-                opacity_scale=trail_opacity_scale,
-            )
-        )
-        painter.drawImage(0, 0, star_trails_img)
-        if cached_alt is not None and cached_az is not None:
-            draw_star_trail_head_segments(
-                painter,
-                session=session,
-                viewer=frame.viewer,
-                geometry=frame.geometry,
-                from_alt_deg=cached_alt,
-                from_az_deg=cached_az,
-                line_width_scale=line_width_scale,
-                opacity_scale=trail_opacity_scale,
-            )
-        draw_planet_trails(
-            painter,
-            session=session,
-            viewer=frame.viewer,
-            geometry=frame.geometry,
-            line_width_scale=line_width_scale,
-            opacity_scale=1.0,
-        )
-    finally:
-        painter.restore()
+    trail_image = render_state.trail_buffer.update_and_get_image(
+        session=session,
+        celestial_data=scene.celestial_data,
+        frame=frame,
+        style=style,
+        current_planets=scene.dynamic_planets or scene.celestial_data.planets,
+        line_width_scale=line_width_scale,
+        opacity_scale=trail_opacity_scale,
+    )
+    painter.drawImage(0, 0, trail_image)
 
-    # 8. Bright star bodies at t_now (fast direct vector pass, no PSF raster)
+    # 8. Star bodies at t_now matching normal star sizing & shapes
     painter.save()
     shared_pipeline._set_star_disc_clip(
         painter,

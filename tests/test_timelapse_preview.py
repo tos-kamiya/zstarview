@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import astropy.time
 import astropy.units as u
@@ -16,7 +16,6 @@ from zstarview.astro import (
 )
 from zstarview.gui.timelapse_preview import (
     DEFAULT_TIMELAPSE_TIME_SCALE,
-    DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS,
     TimelapsePreviewConfig,
     TimelapsePreviewSession,
     altaz_deg_to_neu_vector,
@@ -75,7 +74,7 @@ def test_diurnal_rotation_matches_astropy_within_small_tolerance(
     t0 = astropy.time.Time(datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc))
     t1 = astropy.time.Time(
         datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
-        + __import__("datetime").timedelta(hours=delta_hours)
+        + timedelta(hours=delta_hours)
     )
     location = EarthLocation(lat=lat_deg * u.deg, lon=lon_deg * u.deg, height=0.0 * u.m)
 
@@ -93,7 +92,7 @@ def test_diurnal_rotation_matches_astropy_within_small_tolerance(
     assert float(np.max(sep_deg)) < 0.02
 
 
-def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
+def test_session_filters_body_and_trail_vmag_and_advances_time() -> None:
     t0 = astropy.time.Time(datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc))
     catalog = _sample_star_catalog()
     planets = [
@@ -102,10 +101,8 @@ def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
     ]
     cfg = TimelapsePreviewConfig(
         time_scale=DEFAULT_TIMELAPSE_TIME_SCALE,
-        trail_window_seconds=DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS,
         star_body_vmag_limit=6.0,
         star_trail_vmag_limit=4.0,
-        star_sample_step_seconds=1800.0,
     )
     session = TimelapsePreviewSession.start(
         start_time=t0,
@@ -118,7 +115,6 @@ def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
         config=cfg,
     )
 
-    # All 6 catalog stars have vmag <= 6.0 (bodies), while 4 have vmag <= 4.0 (trails)
     assert len(session.current_stars["star_index"]) == 6
     assert float(np.max(session.current_stars["vmag"])) <= 6.0
     assert len(session.trail_star_local_indices) == 4
@@ -131,20 +127,7 @@ def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
         10.0 * DEFAULT_TIMELAPSE_TIME_SCALE,
         rel_tol=1e-9,
     )
-    assert session.trail_start_elapsed_seconds == 0.0
-
-    # Advance past 24 hours (e.g. 26 hours = 93,600 virtual seconds)
-    session.advance_to_elapsed(26.0 * 3600.0)
-    assert math.isclose(
-        session.trail_start_elapsed_seconds, 2.0 * 3600.0, rel_tol=1e-9
-    )
-
-    times, alts, azs = session.build_star_trail_series()
-    assert times.size >= 2
-    assert math.isclose(float(times[0]), 2.0 * 3600.0, rel_tol=1e-6)
-    assert math.isclose(float(times[-1]), 26.0 * 3600.0, rel_tol=1e-6)
-    assert alts.shape == (times.size, 4)
-    assert azs.shape == (times.size, 4)
+    assert math.isclose(session.elapsed_real_seconds, 10.0, rel_tol=1e-9)
 
 
 def test_planet_interpolation_handles_azimuth_wraparound() -> None:
@@ -161,13 +144,12 @@ def test_planet_interpolation_handles_azimuth_wraparound() -> None:
         view_center=(20.0, 0.0),
         content_fov_deg=115.0,
     )
-    # Shortest arc across north (0 deg), never through south (180 deg)
     assert mid.az < 2.0 or mid.az > 358.0
     assert 20.5 < mid.alt < 21.6
     assert mid.vmag is not None and math.isclose(mid.vmag, 1.1, rel_tol=1e-6)
 
 
-def test_planet_prefetch_schedule_and_sliding_trails() -> None:
+def test_planet_prefetch_schedule_and_pruning() -> None:
     t0 = astropy.time.Time(datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc))
     catalog = _sample_star_catalog()
     sun0 = PlanetBody(name="sun", alt=10.0, az=180.0, symbol="S", is_visible=True)
@@ -175,7 +157,6 @@ def test_planet_prefetch_schedule_and_sliding_trails() -> None:
         planet_sample_step_seconds=900.0,
         planet_prefetch_horizon_seconds=3600.0,
         planet_prefetch_refill_seconds=1800.0,
-        trail_window_seconds=3600.0,
     )
     session = TimelapsePreviewSession.start(
         start_time=t0,
@@ -190,7 +171,6 @@ def test_planet_prefetch_schedule_and_sliding_trails() -> None:
 
     offsets = session.next_planet_prefetch_times()
     assert offsets == [900.0, 1800.0, 2700.0, 3600.0]
-    # While in flight, no duplicate prefetch batch is scheduled
     assert session.next_planet_prefetch_times() == []
 
     session.add_planet_samples(
@@ -210,16 +190,15 @@ def test_planet_prefetch_schedule_and_sliding_trails() -> None:
             for t_s in offsets
         ]
     )
-    # Enough buffer remains (3600s >= 1800s)
     assert session.next_planet_prefetch_times() == []
 
+    # Advancing past 1800s drops expired t=0 sample while keeping bracket around t_now
     session.advance_to_elapsed(2250.0)
-    trails = session.build_planet_trail_series(
-        view_center=(5.0, 180.0), content_fov_deg=115.0
-    )
-    assert "sun" in trails
-    assert math.isclose(trails["sun"][0][0], 0.0)
-    assert math.isclose(trails["sun"][-1][0], 2250.0)
+    remaining_times = [s.elapsed_seconds for s in session.planet_trail_samples]
+    assert remaining_times[0] == 1800.0
+    bodies = session.current_planets(view_center=(5.0, 180.0), content_fov_deg=115.0)
+    assert len(bodies) == 1
+    assert bodies[0].name == "sun"
 
 
 def test_format_timelapse_elapsed() -> None:
@@ -238,19 +217,22 @@ def test_neu_roundtrip() -> None:
     assert math.isclose(az, 213.75, abs_tol=1e-6)
 
 
-def test_segment_trail_points_splits_out_of_fov_and_large_jumps() -> None:
-    from zstarview.render.timelapse_preview import segment_trail_points
+def test_decay_lut_is_monotonic_and_converges_to_zero() -> None:
+    from zstarview.render.timelapse_preview import build_decay_lut
 
-    px = np.array([10.0, 20.0, 30.0, 200.0, 210.0, 220.0, 230.0])
-    py = np.array([10.0, 12.0, 14.0, 14.0, 16.0, 18.0, 20.0])
-    in_fov = np.array([True, True, True, True, True, False, True])
-    progress = np.linspace(0.0, 1.0, len(px))
+    lut = build_decay_lut(0.98, min_step=1)
+    assert lut.shape == (256,)
+    assert int(lut[0]) == 0
+    # Monotonic non-decreasing (preserves premultiplied alpha invariant)
+    assert np.all(np.diff(lut.astype(np.int16)) >= 0)
+    # Every non-zero value strictly decreases so 8-bit trails never stall
+    assert np.all(lut[1:] < np.arange(1, 256, dtype=np.uint8))
 
-    segments = segment_trail_points(px, py, in_fov, progress, max_jump_px=50.0)
-    # [0,1,2] before jump, [3,4] after jump and before out-of-fov, [6] isolated -> dropped
-    assert len(segments) == 2
-    assert len(segments[0]) == 3
-    assert len(segments[1]) == 2
+    # Repeated application converges completely to 0
+    val = np.arange(256, dtype=np.uint8)
+    for _ in range(256):
+        val = lut[val]
+    assert int(np.max(val)) == 0
 
 
 def test_project_altaz_arrays_matches_scalar_projection() -> None:
@@ -281,13 +263,133 @@ def test_project_altaz_arrays_matches_scalar_projection() -> None:
     assert bool(in_fov[0]) is True
 
 
+def test_trail_buffer_stamps_and_decays_to_transparent() -> None:
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from zstarview.render.render_types import FrameContext, RenderStyle
+    from zstarview.render.timelapse_preview import TimelapseTrailBuffer
+    from zstarview.types import CelestialData, ScreenGeometry, ViewerData
+
+    _app = QApplication.instance() or QApplication([])
+    t0 = astropy.time.Time(datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc))
+    catalog = _sample_star_catalog()
+    moon0 = PlanetBody(name="moon", alt=20.0, az=180.0, symbol="M", is_visible=True)
+    cfg = TimelapsePreviewConfig(
+        time_scale=500.0,
+        trail_half_life_real_seconds=0.5,
+        trail_decay_interval_real_seconds=0.1,
+    )
+    session = TimelapsePreviewSession.start(
+        start_time=t0,
+        start_monotonic_s=0.0,
+        lat_deg=35.68,
+        lon_deg=139.76,
+        observer_height_m=10.0,
+        star_catalog_np=catalog,
+        initial_planets=[moon0],
+        config=cfg,
+    )
+    viewer = ViewerData(
+        location=(35.68, 139.76),
+        timezone_name="Asia/Tokyo",
+        city_name="Tokyo",
+        view_center=(20.0, 180.0),
+    )
+    frame = FrameContext(
+        viewer=viewer,
+        time_obj=t0,
+        geometry=ScreenGeometry(center=(100, 100), radius=90),
+        viewport_rect=QRect(0, 0, 200, 200),
+    )
+    style = RenderStyle(
+        visual_preset="night",
+        text_font=QFont(),
+        status_line_font=QFont(),
+        show_background_gradient=False,
+        show_custom_window_frame=False,
+        show_observation_info=False,
+        show_dso=False,
+        show_asterisms=False,
+        show_guidelines=False,
+        moon_style="marker",
+        moon_scale=1,
+        bright_bodies_mode="outline",
+        star_base_radius=3.0,
+        star_visibility_boost=1.0,
+        asterism_visibility_boost=1.0,
+        earth_guide_visibility_boost=1.0,
+        vmag_limit=6.0,
+        sky_disc_altaz_rings="off",
+        sky_disc_altaz_rings_hover="off",
+        cloud_disc_alpha=0.0,
+        satellite_opacity=0.0,
+        terrain_horizon_opacity=0.0,
+        earth_guide_opacity=0.0,
+    )
+
+    def _cel(planets: list[PlanetBody]) -> CelestialData:
+        return CelestialData(
+            time=session.current_time,
+            planets=planets,
+            stars=session.current_stars,
+            deep_sky_objects={
+                "id": np.array([], dtype=object),
+                "name": np.array([], dtype=object),
+                "type": np.array([], dtype=object),
+                "alt": np.array([], dtype=float),
+                "az": np.array([], dtype=float),
+                "vmag": np.array([], dtype=float),
+                "major_arcmin": np.array([], dtype=float),
+                "minor_arcmin": np.array([], dtype=float),
+                "pa_deg": np.array([], dtype=float),
+            },
+            celestial_equator_points=[],
+            ecliptic_points=[],
+            horizon_points=[],
+        )
+
+    buf = TimelapseTrailBuffer(config=cfg)
+    # Initial frame seeds buffer (transparent)
+    img0 = buf.update_and_get_image(
+        session=session,
+        celestial_data=_cel([moon0]),
+        frame=frame,
+        style=style,
+        current_planets=[moon0],
+        line_width_scale=1.0,
+    )
+    arr0 = np.frombuffer(img0.bits(), dtype=np.uint8)
+    assert int(np.max(arr0)) == 0
+
+    # Advance and move Moon -> stamps visible pixels into buffer
+    session.advance_to_elapsed(100.0)
+    moon1 = PlanetBody(name="moon", alt=22.0, az=184.0, symbol="M", is_visible=True)
+    img1 = buf.update_and_get_image(
+        session=session,
+        celestial_data=_cel([moon1]),
+        frame=frame,
+        style=style,
+        current_planets=[moon1],
+        line_width_scale=1.0,
+    )
+    peak_after_stamp = int(np.max(np.frombuffer(img1.bits(), dtype=np.uint8)))
+    assert peak_after_stamp > 100
+
+    # Applying decay without further stamping reduces pixel peak cleanly
+    buf._apply_decay_if_due(session.elapsed_real_seconds + 0.5)
+    peak_after_decay = int(np.max(np.frombuffer(img1.bits(), dtype=np.uint8)))
+    assert peak_after_decay < peak_after_stamp
+
+
 def test_sky_disc_cache_falls_back_to_black_when_over_budget(monkeypatch) -> None:
     from zstarview.render import timelapse_preview as render_tl
     from zstarview.types import ScreenGeometry, ViewerData
 
     cfg = TimelapsePreviewConfig(
-        sky_disc_max_dim_px=48,
-        sky_disc_min_dim_px=24,
+        sky_disc_max_dim_px=24,
+        sky_disc_min_dim_px=16,
         sky_disc_sun_alt_step_deg=0.5,
         sky_disc_budget_ms=5.0,
         sky_disc_slow_strikes_limit=2,
@@ -301,7 +403,6 @@ def test_sky_disc_cache_falls_back_to_black_when_over_budget(monkeypatch) -> Non
     )
     geometry = ScreenGeometry(center=(200, 200), radius=180)
 
-    # Simulate slow sky computation (10ms > 5ms budget)
     clock = iter([1.000, 1.010, 2.000, 2.010])
     monkeypatch.setattr(render_tl.time, "perf_counter", lambda: next(clock))
 
@@ -317,7 +418,6 @@ def test_sky_disc_cache_falls_back_to_black_when_over_budget(monkeypatch) -> Non
     assert img1 is not None
     assert cache.fallback_black is False
 
-    # Small sun movement (< 0.5 deg) reuses cached image without recomputing
     img_cached = cache.render(
         full_w=400,
         full_h=400,
@@ -329,7 +429,6 @@ def test_sky_disc_cache_falls_back_to_black_when_over_budget(monkeypatch) -> Non
     )
     assert img_cached is img1
 
-    # Second slow strike triggers black fallback
     img2 = cache.render(
         full_w=400,
         full_h=400,
@@ -423,7 +522,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
 
     win = DummyWindow()
 
-    # Ctrl+F must NOT start timelapse
     ctrl_f = QKeyEvent(
         QEvent.Type.KeyPress,
         Qt.Key.Key_F,
@@ -433,7 +531,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     assert win.started == 0
     assert win.active is False
 
-    # Plain F starts timelapse
     plain_f = QKeyEvent(
         QEvent.Type.KeyPress,
         Qt.Key.Key_F,
@@ -443,7 +540,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     assert win.started == 1
     assert win.active is True
 
-    # Auto-repeat F press does not restart
     repeat_f = QKeyEvent(
         QEvent.Type.KeyPress,
         Qt.Key.Key_F,
@@ -454,7 +550,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     win._handle_client_key_press(repeat_f)
     assert win.started == 1
 
-    # Other keys (e.g. Left arrow) are suppressed while active
     left_key = QKeyEvent(
         QEvent.Type.KeyPress,
         Qt.Key.Key_Left,
@@ -463,7 +558,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     win._handle_client_key_press(left_key)
     assert win.rotated == 0
 
-    # Auto-repeat F release does not stop timelapse
     repeat_rel = QKeyEvent(
         QEvent.Type.KeyRelease,
         Qt.Key.Key_F,
@@ -475,7 +569,6 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     assert win.stopped == 0
     assert win.active is True
 
-    # Physical F release stops timelapse even if Shift was pressed in the meantime
     rel_with_shift = QKeyEvent(
         QEvent.Type.KeyRelease,
         Qt.Key.Key_F,
@@ -509,7 +602,14 @@ def test_timelapse_build_inputs_and_offscreen_render_smoke() -> None:
     catalog = _sample_star_catalog()
     planets = [
         PlanetBody(name="sun", alt=-20.0, az=180.0, symbol="S", is_visible=False),
-        PlanetBody(name="moon", alt=35.0, az=170.0, symbol="M", is_visible=True, phase_angle=90.0),
+        PlanetBody(
+            name="moon",
+            alt=35.0,
+            az=170.0,
+            symbol="M",
+            is_visible=True,
+            phase_angle=90.0,
+        ),
     ]
     session = TimelapsePreviewSession.start(
         start_time=t0,
@@ -622,7 +722,6 @@ def test_timelapse_build_inputs_and_offscreen_render_smoke() -> None:
     assert tl_hud.time_suffix == "+01h 30m (x500)"
     assert tl_hud.landscape_annotation_opacity == 1.0
 
-    # Smoke-test offscreen scene rendering with trails and moving planet labels
     image = render_state.ensure_frame_image(400, 400)
     labels: list[dict[str, object]] = []
     painter = QPainter(image)
@@ -765,7 +864,5 @@ def test_ground_foreground_cache_locks_fixed_when_over_budget(monkeypatch) -> No
     img2 = cache.render(frame=frame, scene=_scene_for_sun(-5.0), style=style, hud=hud)
     assert cache.locked_fixed is True
     assert img2 is not img1
-    # Once locked_fixed, further sun-altitude changes reuse the cached image directly
     img3 = cache.render(frame=frame, scene=_scene_for_sun(-9.0), style=style, hud=hud)
     assert img3 is img2
-

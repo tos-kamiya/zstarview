@@ -1,4 +1,4 @@
-"""Pure-logic session state, fast star rotation, and planet trail interpolation for timelapse preview."""
+"""Pure-logic session state, fast star rotation, and planet interpolation for timelapse preview."""
 
 from __future__ import annotations
 
@@ -26,12 +26,10 @@ SECONDS_PER_DAY = 24.0 * SECONDS_PER_HOUR
 
 # Default timelapse preview configuration values (centralized to avoid magic numbers)
 DEFAULT_TIMELAPSE_TIME_SCALE = 500.0
-DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS = SECONDS_PER_DAY
 DEFAULT_TIMELAPSE_STAR_BODY_VMAG_LIMIT = 6.0
-DEFAULT_TIMELAPSE_STAR_TRAIL_VMAG_LIMIT = 4.0
+DEFAULT_TIMELAPSE_STAR_TRAIL_VMAG_LIMIT = 6.0
 DEFAULT_TIMELAPSE_STAR_UNDERLAY_VMAG_LIMIT = 4.0
 DEFAULT_TIMELAPSE_TICK_INTERVAL_MS = 33
-DEFAULT_TIMELAPSE_STAR_SAMPLE_STEP_SECONDS = 20.0 * SECONDS_PER_MINUTE
 DEFAULT_TIMELAPSE_PLANET_SAMPLE_STEP_SECONDS = 15.0 * SECONDS_PER_MINUTE
 DEFAULT_TIMELAPSE_PLANET_PREFETCH_HORIZON_SECONDS = 2.0 * SECONDS_PER_HOUR
 DEFAULT_TIMELAPSE_PLANET_PREFETCH_REFILL_SECONDS = 1.0 * SECONDS_PER_HOUR
@@ -53,19 +51,19 @@ DEFAULT_TIMELAPSE_GROUND_ACTIVITY_STEP = 0.05
 DEFAULT_TIMELAPSE_GROUND_BUDGET_MS = 22.0
 DEFAULT_TIMELAPSE_GROUND_SLOW_STRIKES_LIMIT = 2
 
-# Trail visual defaults
-DEFAULT_TIMELAPSE_TRAIL_GRADIENT_EXPONENT = 1.6
-DEFAULT_TIMELAPSE_TRAIL_MIN_ALPHA_FACTOR = 0.08
-DEFAULT_TIMELAPSE_TRAIL_GRADIENT_BUCKETS = 8
-DEFAULT_TIMELAPSE_STAR_TRAIL_BASE_ALPHA = 0.72
-DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_BRIGHTNESS_FACTOR = 0.28
+# Afterimage accumulation buffer defaults
+DEFAULT_TIMELAPSE_TRAIL_HALF_LIFE_REAL_SECONDS = 8.0
+DEFAULT_TIMELAPSE_TRAIL_DECAY_INTERVAL_REAL_SECONDS = 0.20
+DEFAULT_TIMELAPSE_TRAIL_MIN_DECAY_STEP_U8 = 1
+DEFAULT_TIMELAPSE_STAR_TRAIL_BASE_ALPHA = 0.78
 DEFAULT_TIMELAPSE_STAR_TRAIL_BRIGHT_VMAG_SPLIT = 2.0
-DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_WIDTH_PX = 1.0
-DEFAULT_TIMELAPSE_STAR_TRAIL_MAX_WIDTH_PX = 2.0
-DEFAULT_TIMELAPSE_STAR_TRAIL_CACHE_STEP_SECONDS = 120.0
-DEFAULT_TIMELAPSE_PLANET_TRAIL_BASE_ALPHA = 0.90
+DEFAULT_TIMELAPSE_STAR_TRAIL_MID_VMAG_SPLIT = 4.0
+DEFAULT_TIMELAPSE_STAR_TRAIL_BRIGHT_WIDTH_PX = 2.0
+DEFAULT_TIMELAPSE_STAR_TRAIL_MID_WIDTH_PX = 1.3
+DEFAULT_TIMELAPSE_STAR_TRAIL_FAINT_WIDTH_PX = 0.9
+DEFAULT_TIMELAPSE_PLANET_TRAIL_BASE_ALPHA = 0.92
 DEFAULT_TIMELAPSE_PLANET_TRAIL_WIDTH_PX = 2.0
-DEFAULT_TIMELAPSE_SUN_MOON_TRAIL_WIDTH_PX = 2.6
+DEFAULT_TIMELAPSE_SUN_MOON_TRAIL_WIDTH_PX = 2.4
 DEFAULT_TIMELAPSE_MAX_SCREEN_JUMP_RADIUS_RATIO = 0.35
 
 _UNIT_VECTOR_NORM_EPSILON = 1.0e-12
@@ -76,12 +74,10 @@ class TimelapsePreviewConfig:
     """Centralized configuration for timelapse preview behavior and budgets."""
 
     time_scale: float = DEFAULT_TIMELAPSE_TIME_SCALE
-    trail_window_seconds: float = DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS
     star_body_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_BODY_VMAG_LIMIT
     star_trail_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_TRAIL_VMAG_LIMIT
     star_underlay_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_UNDERLAY_VMAG_LIMIT
     tick_interval_ms: int = DEFAULT_TIMELAPSE_TICK_INTERVAL_MS
-    star_sample_step_seconds: float = DEFAULT_TIMELAPSE_STAR_SAMPLE_STEP_SECONDS
     planet_sample_step_seconds: float = DEFAULT_TIMELAPSE_PLANET_SAMPLE_STEP_SECONDS
     planet_prefetch_horizon_seconds: float = (
         DEFAULT_TIMELAPSE_PLANET_PREFETCH_HORIZON_SECONDS
@@ -104,21 +100,21 @@ class TimelapsePreviewConfig:
     ground_activity_step: float = DEFAULT_TIMELAPSE_GROUND_ACTIVITY_STEP
     ground_budget_ms: float = DEFAULT_TIMELAPSE_GROUND_BUDGET_MS
     ground_slow_strikes_limit: int = DEFAULT_TIMELAPSE_GROUND_SLOW_STRIKES_LIMIT
-    trail_gradient_exponent: float = DEFAULT_TIMELAPSE_TRAIL_GRADIENT_EXPONENT
-    trail_min_alpha_factor: float = DEFAULT_TIMELAPSE_TRAIL_MIN_ALPHA_FACTOR
-    trail_gradient_buckets: int = DEFAULT_TIMELAPSE_TRAIL_GRADIENT_BUCKETS
-    star_trail_base_alpha: float = DEFAULT_TIMELAPSE_STAR_TRAIL_BASE_ALPHA
-    star_trail_min_brightness_factor: float = (
-        DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_BRIGHTNESS_FACTOR
+    trail_half_life_real_seconds: float = (
+        DEFAULT_TIMELAPSE_TRAIL_HALF_LIFE_REAL_SECONDS
     )
+    trail_decay_interval_real_seconds: float = (
+        DEFAULT_TIMELAPSE_TRAIL_DECAY_INTERVAL_REAL_SECONDS
+    )
+    trail_min_decay_step_u8: int = DEFAULT_TIMELAPSE_TRAIL_MIN_DECAY_STEP_U8
+    star_trail_base_alpha: float = DEFAULT_TIMELAPSE_STAR_TRAIL_BASE_ALPHA
     star_trail_bright_vmag_split: float = (
         DEFAULT_TIMELAPSE_STAR_TRAIL_BRIGHT_VMAG_SPLIT
     )
-    star_trail_min_width_px: float = DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_WIDTH_PX
-    star_trail_max_width_px: float = DEFAULT_TIMELAPSE_STAR_TRAIL_MAX_WIDTH_PX
-    star_trail_cache_step_seconds: float = (
-        DEFAULT_TIMELAPSE_STAR_TRAIL_CACHE_STEP_SECONDS
-    )
+    star_trail_mid_vmag_split: float = DEFAULT_TIMELAPSE_STAR_TRAIL_MID_VMAG_SPLIT
+    star_trail_bright_width_px: float = DEFAULT_TIMELAPSE_STAR_TRAIL_BRIGHT_WIDTH_PX
+    star_trail_mid_width_px: float = DEFAULT_TIMELAPSE_STAR_TRAIL_MID_WIDTH_PX
+    star_trail_faint_width_px: float = DEFAULT_TIMELAPSE_STAR_TRAIL_FAINT_WIDTH_PX
     planet_trail_base_alpha: float = DEFAULT_TIMELAPSE_PLANET_TRAIL_BASE_ALPHA
     planet_trail_width_px: float = DEFAULT_TIMELAPSE_PLANET_TRAIL_WIDTH_PX
     sun_moon_trail_width_px: float = DEFAULT_TIMELAPSE_SUN_MOON_TRAIL_WIDTH_PX
@@ -126,15 +122,6 @@ class TimelapsePreviewConfig:
 
 
 DEFAULT_TIMELAPSE_CONFIG = TimelapsePreviewConfig()
-
-
-@dataclass(frozen=True)
-class StarTrailSample:
-    """One timestamped snapshot of bright-star Alt/Az coordinates."""
-
-    elapsed_seconds: float
-    alt_deg: np.ndarray
-    az_deg: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -187,14 +174,7 @@ def build_diurnal_rotation_matrix(
     lat_deg: float,
     delta_seconds: float,
 ) -> np.ndarray:
-    """Return a 3x3 rotation matrix advancing (north, east, up) vectors by diurnal motion.
-
-    In the (North, East, Up) coordinate frame used by ``astro.apply_icrs_to_altaz_matrix``,
-    the north celestial pole direction is ``k = (cos(lat), 0, sin(lat))``.
-    Applying the standard Rodrigues formula around ``k`` with angle
-    ``+SIDEREAL_ANGULAR_SPEED_RAD_PER_S * delta_seconds`` rotates stars east-to-west
-    accurately across both hemispheres.
-    """
+    """Return a 3x3 rotation matrix advancing (north, east, up) vectors by diurnal motion."""
     theta = SIDEREAL_ANGULAR_SPEED_RAD_PER_S * float(delta_seconds)
     lat_rad = math.radians(float(lat_deg))
     kx = math.cos(lat_rad)
@@ -245,7 +225,7 @@ def interpolate_planet_body(
     view_center: tuple[float, float],
     content_fov_deg: float,
 ) -> PlanetBody:
-    """Interpolate a PlanetBody between two samples using 3D unit-vector slerp/nlerp."""
+    """Interpolate a PlanetBody between two samples using 3D unit-vector interpolation."""
     t = max(0.0, min(1.0, float(fraction)))
     vec_a = altaz_deg_to_neu_vector(body_a.alt, body_a.az)
     vec_b = altaz_deg_to_neu_vector(body_b.alt, body_b.az)
@@ -345,34 +325,23 @@ class TimelapsePreviewSession:
             star_color_factor_base, dtype=np.float64
         )
 
-        # Subset of stars that draw motion trails (brighter stars only for clarity & speed)
+        # Subset of stars that stamp into the afterimage trail buffer
         trail_mask = self.star_vmag <= float(config.star_trail_vmag_limit)
         self.trail_star_local_indices = np.nonzero(trail_mask)[0].astype(np.int32)
-        self.trail_base_star_neu = self.base_star_neu[self.trail_star_local_indices]
         self.trail_star_vmag = self.star_vmag[self.trail_star_local_indices]
         self.trail_star_bv = self.star_bv[self.trail_star_local_indices]
 
         self.elapsed_virtual_seconds: float = 0.0
-        self._star_samples: deque[StarTrailSample] = deque()
         self._planet_samples: deque[PlanetTrailSample] = deque()
         self._planet_order: tuple[str, ...] = tuple(
             body.name for body in initial_planets
         )
         self._planet_prefetch_in_flight: bool = False
-        self._planet_prefetch_target_seconds: float = 0.0
 
-        # Seed t=0 star body positions and trail samples
         alt0, az0 = (
             neu_vectors_to_altaz_deg(self.base_star_neu)
             if self.base_star_neu.size > 0
             else (np.array([], dtype=np.float64), np.array([], dtype=np.float64))
-        )
-        trail_alt0 = alt0[self.trail_star_local_indices]
-        trail_az0 = az0[self.trail_star_local_indices]
-        self._star_samples.append(
-            StarTrailSample(
-                elapsed_seconds=0.0, alt_deg=trail_alt0, az_deg=trail_az0
-            )
         )
         self._planet_samples.append(
             PlanetTrailSample(
@@ -380,7 +349,6 @@ class TimelapsePreviewSession:
                 bodies_by_name={body.name: body for body in initial_planets},
             )
         )
-
         self._current_stars: StarsTable = self._build_stars_table(alt0, az0)
 
     @classmethod
@@ -484,11 +452,9 @@ class TimelapsePreviewSession:
         return self.time_at_elapsed(self.elapsed_virtual_seconds)
 
     @property
-    def trail_start_elapsed_seconds(self) -> float:
-        return max(
-            0.0,
-            self.elapsed_virtual_seconds - float(self.config.trail_window_seconds),
-        )
+    def elapsed_real_seconds(self) -> float:
+        scale = max(1.0e-6, float(self.config.time_scale))
+        return self.elapsed_virtual_seconds / scale
 
     @property
     def current_stars(self) -> StarsTable:
@@ -498,10 +464,6 @@ class TimelapsePreviewSession:
     def current_trail_star_altaz(self) -> tuple[np.ndarray, np.ndarray]:
         idx = self.trail_star_local_indices
         return self._current_stars["alt"][idx], self._current_stars["az"][idx]
-
-    @property
-    def star_trail_samples(self) -> tuple[StarTrailSample, ...]:
-        return tuple(self._star_samples)
 
     @property
     def planet_trail_samples(self) -> tuple[PlanetTrailSample, ...]:
@@ -523,28 +485,6 @@ class TimelapsePreviewSession:
         target = max(self.elapsed_virtual_seconds, float(elapsed_virtual_seconds))
         self.elapsed_virtual_seconds = target
 
-        step = max(1.0, float(self.config.star_sample_step_seconds))
-        last_sample_t = self._star_samples[-1].elapsed_seconds
-        next_t = last_sample_t + step
-        while next_t <= target:
-            rotated = rotate_neu_vectors_diurnal(
-                self.trail_base_star_neu, self.lat_deg, next_t
-            )
-            alt_deg, az_deg = (
-                neu_vectors_to_altaz_deg(rotated)
-                if rotated.size > 0
-                else (np.array([], dtype=np.float64), np.array([], dtype=np.float64))
-            )
-            self._star_samples.append(
-                StarTrailSample(
-                    elapsed_seconds=next_t,
-                    alt_deg=alt_deg,
-                    az_deg=az_deg,
-                )
-            )
-            next_t += step
-
-        # Current exact star positions at t_now
         current_rotated = rotate_neu_vectors_diurnal(
             self.base_star_neu, self.lat_deg, target
         )
@@ -554,70 +494,17 @@ class TimelapsePreviewSession:
             else (np.array([], dtype=np.float64), np.array([], dtype=np.float64))
         )
         self._current_stars = self._build_stars_table(cur_alt, cur_az)
-
-        self._prune_expired_samples()
+        self._prune_expired_planet_samples()
         return target
 
-    def _prune_expired_samples(self) -> None:
-        cutoff = self.trail_start_elapsed_seconds
-        # Keep one sample at or before cutoff so the tail anchors cleanly at t_tail.
+    def _prune_expired_planet_samples(self) -> None:
+        """Drop planet samples older than the bracket immediately preceding t_now."""
+        now_t = self.elapsed_virtual_seconds
         while (
-            len(self._star_samples) >= 2
-            and self._star_samples[1].elapsed_seconds <= cutoff
-        ):
-            self._star_samples.popleft()
-        while (
-            len(self._planet_samples) >= 2
-            and self._planet_samples[1].elapsed_seconds <= cutoff
+            len(self._planet_samples) >= 3
+            and self._planet_samples[1].elapsed_seconds <= now_t
         ):
             self._planet_samples.popleft()
-
-    def build_star_trail_series(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Return (elapsed_times[M], alt_deg[M, K], az_deg[M, K]) for trail stars in the active window."""
-        n_trail = self.trail_star_local_indices.size
-        if n_trail == 0:
-            empty_t = np.array([], dtype=np.float64)
-            empty_2d = np.zeros((0, 0), dtype=np.float64)
-            return empty_t, empty_2d, empty_2d
-
-        cutoff = self.trail_start_elapsed_seconds
-        now_t = self.elapsed_virtual_seconds
-        times: list[float] = []
-        alts: list[np.ndarray] = []
-        azs: list[np.ndarray] = []
-
-        # Exact tail start sample if window has started sliding past t=0
-        if cutoff > 0.0:
-            tail_rot = rotate_neu_vectors_diurnal(
-                self.trail_base_star_neu, self.lat_deg, cutoff
-            )
-            t_alt, t_az = neu_vectors_to_altaz_deg(tail_rot)
-            times.append(cutoff)
-            alts.append(t_alt)
-            azs.append(t_az)
-
-        for sample in self._star_samples:
-            if sample.elapsed_seconds < cutoff:
-                continue
-            if times and abs(sample.elapsed_seconds - times[-1]) < 1.0e-6:
-                continue
-            if sample.elapsed_seconds > now_t:
-                break
-            times.append(sample.elapsed_seconds)
-            alts.append(sample.alt_deg)
-            azs.append(sample.az_deg)
-
-        cur_trail_alt, cur_trail_az = self.current_trail_star_altaz
-        if not times or abs(now_t - times[-1]) > 1.0e-6:
-            times.append(now_t)
-            alts.append(cur_trail_alt)
-            azs.append(cur_trail_az)
-
-        return (
-            np.asarray(times, dtype=np.float64),
-            np.stack(alts, axis=0),
-            np.stack(azs, axis=0),
-        )
 
     # --- Planet sample prefetch & interpolation ---
 
@@ -639,7 +526,6 @@ class TimelapsePreviewSession:
             next_t += step
         if offsets:
             self._planet_prefetch_in_flight = True
-            self._planet_prefetch_target_seconds = offsets[-1]
         return offsets
 
     def add_planet_samples(
@@ -661,7 +547,7 @@ class TimelapsePreviewSession:
                 )
             )
             last_t = float(elapsed_s)
-        self._prune_expired_samples()
+        self._prune_expired_planet_samples()
 
     def mark_planet_prefetch_failed(self) -> None:
         """Release the in-flight flag so a later tick may retry safely."""
@@ -706,7 +592,6 @@ class TimelapsePreviewSession:
                 if (body := samples[-1].bodies_by_name.get(name)) is not None
             ]
 
-        # Locate bracketing samples [s_a, s_b]
         sample_a = samples[0]
         sample_b = samples[-1]
         for idx in range(len(samples) - 1):
@@ -757,50 +642,6 @@ class TimelapsePreviewSession:
             view_center=view_center,
             content_fov_deg=content_fov_deg,
         )
-
-    def build_planet_trail_series(
-        self,
-        *,
-        view_center: tuple[float, float],
-        content_fov_deg: float,
-    ) -> dict[str, list[tuple[float, float, float]]]:
-        """Return ``{body_name: [(elapsed_s, alt_deg, az_deg), ...]}`` for the active window."""
-        cutoff = self.trail_start_elapsed_seconds
-        now_t = self.elapsed_virtual_seconds
-        trails: dict[str, list[tuple[float, float, float]]] = {
-            name: [] for name in self._planet_order
-        }
-
-        if cutoff > 0.0:
-            tail_bodies = self.planets_at_elapsed(
-                cutoff, view_center=view_center, content_fov_deg=content_fov_deg
-            )
-            for body in tail_bodies:
-                trails[body.name].append((cutoff, body.alt, body.az))
-
-        for sample in self._planet_samples:
-            if sample.elapsed_seconds < cutoff:
-                continue
-            if sample.elapsed_seconds > now_t:
-                break
-            for name in self._planet_order:
-                sample_body = sample.bodies_by_name.get(name)
-                if sample_body is None:
-                    continue
-                pts = trails[name]
-                if pts and abs(sample.elapsed_seconds - pts[-1][0]) < 1.0e-6:
-                    continue
-                pts.append((sample.elapsed_seconds, sample_body.alt, sample_body.az))
-
-        cur_bodies = self.current_planets(
-            view_center=view_center, content_fov_deg=content_fov_deg
-        )
-        for body in cur_bodies:
-            pts = trails[body.name]
-            if not pts or abs(now_t - pts[-1][0]) > 1.0e-6:
-                pts.append((now_t, body.alt, body.az))
-
-        return trails
 
     def format_elapsed_badge(self) -> str:
         return format_timelapse_elapsed(
