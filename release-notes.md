@@ -1,5 +1,20 @@
 # zstarview Release Notes
 
+## 2.7.0
+
+- Add an F-key hold time-lapse preview to the GUI viewer (separate from
+  `Ctrl+F` Search Objects). Holding `F` advances time forward at 500x
+  and shows fading afterimage trails for stars (up to `Vmag <= 6.0`,
+  capped by `--vmag-limit`), the Sun, the Moon, and planets (centerlines
+  only for solar-system bodies) along with moving labels and an elapsed
+  time HUD indicator. Releasing `F` immediately restores the normal view
+  and live layers without refetching.
+- While the time-lapse preview is active, real-time layers (clouds,
+  aircraft, satellites, forecast precipitation, tropical cyclones, and
+  meteor trails), asterisms, DSO, and hover overlays are temporarily
+  hidden, while sky color, diffuse sky, and ground lighting adapt to the
+  advancing solar altitude when performance allows.
+
 ## 2.6.0
 
 - Update the bundled Gaia diffuse sky texture from EDR3 to Gaia Data
