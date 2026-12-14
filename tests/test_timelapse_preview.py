@@ -579,6 +579,89 @@ def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
     assert win.active is False
 
 
+def test_timelapse_event_filter_handles_f_key_and_active_window() -> None:
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    from zstarview.gui.window_input import SkyWindowInputMixin
+
+    app = QApplication.instance() or QApplication([])
+
+    class DummyBase:
+        def eventFilter(self, watched, event) -> bool:
+            return False
+
+    class DummyWindow(SkyWindowInputMixin, DummyBase):
+        def __init__(self) -> None:
+            self.active = False
+            self.window_active = False
+            self.started = 0
+            self.stopped = 0
+
+        def _startup_input_blocked(self) -> bool:
+            return False
+
+        def isActiveWindow(self) -> bool:
+            return self.window_active
+
+        def _timelapse_preview_active(self) -> bool:
+            return self.active
+
+        def _start_timelapse_preview(self) -> None:
+            self.active = True
+            self.started += 1
+
+        def _stop_timelapse_preview(self) -> None:
+            self.active = False
+            self.stopped += 1
+
+    win = DummyWindow()
+
+    plain_f_press = QKeyEvent(
+        QEvent.Type.KeyPress,
+        Qt.Key.Key_F,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    # Window inactive: plain F must not start timelapse.
+    assert win.eventFilter(app, plain_f_press) is False
+    assert win.started == 0
+
+    win.window_active = True
+    # Ctrl+F must pass through when inactive.
+    ctrl_f_press = QKeyEvent(
+        QEvent.Type.KeyPress,
+        Qt.Key.Key_F,
+        Qt.KeyboardModifier.ControlModifier,
+    )
+    assert win.eventFilter(app, ctrl_f_press) is False
+    assert win.started == 0
+
+    # Plain F starts timelapse when window is active.
+    assert win.eventFilter(app, plain_f_press) is True
+    assert win.started == 1
+    assert win.active is True
+
+    # Other key presses are consumed while timelapse is active.
+    left_press = QKeyEvent(
+        QEvent.Type.KeyPress,
+        Qt.Key.Key_Left,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    assert win.eventFilter(app, left_press) is True
+
+    # Key_F release stops timelapse even if window became inactive or Shift is held.
+    win.window_active = False
+    rel_f = QKeyEvent(
+        QEvent.Type.KeyRelease,
+        Qt.Key.Key_F,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
+    assert win.eventFilter(app, rel_f) is True
+    assert win.stopped == 1
+    assert win.active is False
+
+
 def test_timelapse_build_inputs_and_offscreen_render_smoke() -> None:
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QFont, QPainter

@@ -44,6 +44,50 @@ def _is_timelapse_active(owner: object) -> bool:
     return getattr(state, "timelapse_session", None) is not None
 
 
+def _handle_timelapse_key_event(
+    owner: object,
+    event: QKeyEvent,
+    *,
+    is_press: bool,
+    require_active_window: bool = False,
+) -> bool:
+    """Handle F-key timelapse start/stop and key suppression while active."""
+    key = event.key()
+    active = _is_timelapse_active(owner)
+    if key == Qt.Key.Key_F:
+        if is_press:
+            if active:
+                return True
+            if require_active_window:
+                is_active_fn = getattr(owner, "isActiveWindow", None)
+                if QApplication.activePopupWidget() is not None or not (
+                    callable(is_active_fn) and bool(is_active_fn())
+                ):
+                    return False
+            if not (event.modifiers() & _DISALLOWED_PLAIN_KEY_MODIFIERS):
+                if not event.isAutoRepeat():
+                    start_fn = getattr(owner, "_start_timelapse_preview", None)
+                    if callable(start_fn):
+                        start_fn()
+                return True
+            return False
+        if active:
+            if not event.isAutoRepeat():
+                stop_fn = getattr(owner, "_stop_timelapse_preview", None)
+                if callable(stop_fn):
+                    stop_fn()
+            return True
+        return False
+
+    if active and is_press:
+        if require_active_window:
+            is_active_fn = getattr(owner, "isActiveWindow", None)
+            if not (callable(is_active_fn) and bool(is_active_fn())):
+                return False
+        return True
+    return False
+
+
 if TYPE_CHECKING:
     # The mixin is only composed into QWidget-based windows; expose that base
     # to the type checker so cooperative ``super()`` calls resolve.
@@ -60,40 +104,20 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
                     return True
                 key_event = event if isinstance(event, QKeyEvent) else None
                 if key_event is not None:
-                    key = key_event.key()
-                    if key == Qt.Key.Key_F:
-                        if event.type() == QEvent.Type.KeyPress:
-                            if _is_timelapse_active(self):
-                                return True
-                            if (
-                                QApplication.activePopupWidget() is None
-                                and self.isActiveWindow()
-                                and not (
-                                    key_event.modifiers()
-                                    & _DISALLOWED_PLAIN_KEY_MODIFIERS
-                                )
-                            ):
-                                if not key_event.isAutoRepeat():
-                                    self._start_timelapse_preview()
-                                return True
-                        elif _is_timelapse_active(self):
-                            if not key_event.isAutoRepeat():
-                                self._stop_timelapse_preview()
-                            return True
-                    if _is_timelapse_active(self) and self.isActiveWindow():
-                        if event.type() == QEvent.Type.KeyPress:
-                            return True
-                    if key in {
-                        Qt.Key.Key_Left,
-                        Qt.Key.Key_Right,
-                        Qt.Key.Key_Up,
-                        Qt.Key.Key_Down,
-                    }:
+                    is_press = event.type() == QEvent.Type.KeyPress
+                    if _handle_timelapse_key_event(
+                        self,
+                        key_event,
+                        is_press=is_press,
+                        require_active_window=True,
+                    ):
+                        return True
+                    if key_event.key() in _ROTATION_KEY_DIRECTIONS:
                         if (
                             QApplication.activePopupWidget() is None
                             and self.isActiveWindow()
                         ):
-                            if event.type() == QEvent.Type.KeyPress:
+                            if is_press:
                                 self._handle_client_key_press(key_event)
                             else:
                                 self._handle_client_key_release(key_event)
@@ -294,18 +318,11 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
         if self._startup_input_blocked():
             event.accept()
             return
+        if _handle_timelapse_key_event(self, event, is_press=True):
+            event.accept()
+            return
         key = event.key()
         modifiers = event.modifiers()
-        if key == Qt.Key.Key_F and not (modifiers & _DISALLOWED_PLAIN_KEY_MODIFIERS):
-            if not event.isAutoRepeat() and not _is_timelapse_active(self):
-                start_fn = getattr(self, "_start_timelapse_preview", None)
-                if callable(start_fn):
-                    start_fn()
-            event.accept()
-            return
-        if _is_timelapse_active(self):
-            event.accept()
-            return
 
         # --- View Control ---
         if key in _ROTATION_KEY_DIRECTIONS:
@@ -383,13 +400,7 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
             self.toggle_sky_disc()
             event.accept()
         elif key == Qt.Key.Key_X:
-            disallowed_mods = (
-                Qt.KeyboardModifier.ShiftModifier
-                | Qt.KeyboardModifier.ControlModifier
-                | Qt.KeyboardModifier.AltModifier
-                | Qt.KeyboardModifier.MetaModifier
-            )
-            if not (modifiers & disallowed_mods) and not event.isAutoRepeat():
+            if not (modifiers & _DISALLOWED_PLAIN_KEY_MODIFIERS) and not event.isAutoRepeat():
                 self.toggle_dinosaur_easter_egg()
             event.accept()
 
@@ -411,20 +422,11 @@ class SkyWindowInputMixin(SkyWindowSharedState, _InputMixinBase):
         if self._startup_input_blocked():
             event.accept()
             return
-        key = event.key()
-        if key == Qt.Key.Key_F and _is_timelapse_active(self):
-            if not event.isAutoRepeat():
-                stop_fn = getattr(self, "_stop_timelapse_preview", None)
-                if callable(stop_fn):
-                    stop_fn()
+        if _handle_timelapse_key_event(self, event, is_press=False):
             event.accept()
             return
-        if key not in {
-            Qt.Key.Key_Left,
-            Qt.Key.Key_Right,
-            Qt.Key.Key_Up,
-            Qt.Key.Key_Down,
-        }:
+        key = event.key()
+        if key not in _ROTATION_KEY_DIRECTIONS:
             if key == Qt.Key.Key_Space:
                 event.accept()
             return
