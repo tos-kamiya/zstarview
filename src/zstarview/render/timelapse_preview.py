@@ -638,6 +638,25 @@ def draw_timelapse_star_bodies(
         painter.restore()
 
 
+class _AdaptiveBudgetGuard:
+    """Track consecutive over-budget frame timings and trip fallback once limit is reached."""
+
+    def __init__(self, *, budget_ms: float, slow_strikes_limit: int) -> None:
+        self._budget_ms = float(budget_ms)
+        self._slow_strikes_limit = max(1, int(slow_strikes_limit))
+        self._slow_strikes = 0
+        self.tripped = False
+
+    def record(self, elapsed_ms: float) -> bool:
+        if float(elapsed_ms) > self._budget_ms:
+            self._slow_strikes += 1
+            if self._slow_strikes >= self._slow_strikes_limit:
+                self.tripped = True
+        else:
+            self._slow_strikes = 0
+        return self.tripped
+
+
 @dataclass
 class _SkyDiscGridCache:
     key: tuple[object, ...]
@@ -657,8 +676,14 @@ class TimelapseSkyDiscCache:
         self._last_sun_altaz: tuple[float, float] | None = None
         self._last_image: QImage | None = None
         self._last_style_key: tuple[object, ...] | None = None
-        self._slow_strikes: int = 0
-        self.fallback_black: bool = False
+        self._budget = _AdaptiveBudgetGuard(
+            budget_ms=float(config.sky_disc_budget_ms),
+            slow_strikes_limit=int(config.sky_disc_slow_strikes_limit),
+        )
+
+    @property
+    def fallback_black(self) -> bool:
+        return self._budget.tripped
 
     def _ensure_grid(
         self,
@@ -775,14 +800,9 @@ class TimelapseSkyDiscCache:
             QImage.Format.Format_ARGB32_Premultiplied
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        if elapsed_ms > float(self.config.sky_disc_budget_ms):
-            self._slow_strikes += 1
-            if self._slow_strikes >= int(self.config.sky_disc_slow_strikes_limit):
-                self.fallback_black = True
-                self._last_image = None
-                return None
-        else:
-            self._slow_strikes = 0
+        if self._budget.record(elapsed_ms):
+            self._last_image = None
+            return None
 
         self._last_sun_altaz = (float(sun_altaz[0]), float(sun_altaz[1]))
         self._last_style_key = style_key
@@ -919,8 +939,14 @@ class TimelapseGroundForegroundCache:
         self._last_sun_alt_deg: float | None = None
         self._last_activity: float | None = None
         self._cached_image: QImage | None = None
-        self._slow_strikes: int = 0
-        self.locked_fixed: bool = False
+        self._budget = _AdaptiveBudgetGuard(
+            budget_ms=float(config.ground_budget_ms),
+            slow_strikes_limit=int(config.ground_slow_strikes_limit),
+        )
+
+    @property
+    def locked_fixed(self) -> bool:
+        return self._budget.tripped
 
     def _needs_refresh(
         self,
@@ -996,12 +1022,7 @@ class TimelapseGroundForegroundCache:
         finally:
             painter.end()
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        if elapsed_ms > float(self.config.ground_budget_ms):
-            self._slow_strikes += 1
-            if self._slow_strikes >= int(self.config.ground_slow_strikes_limit):
-                self.locked_fixed = True
-        else:
-            self._slow_strikes = 0
+        self._budget.record(elapsed_ms)
 
         self._last_size_key = size_key
         self._last_sun_alt_deg = sun_alt_deg
