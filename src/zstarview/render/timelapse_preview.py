@@ -135,6 +135,307 @@ def _star_rgb_to_qcolor(
     )
 
 
+@dataclass(frozen=True)
+class TimelapseStarStylePlan:
+    """Session-cached per-star style plan shared by trail stamping and star-body drawing."""
+
+    outline_bright_bodies: bool
+    effective_body_vmag_limit: float
+    body_draw_mask: np.ndarray | None
+    body_star_count: int
+    body_point_keys: tuple[tuple[int, int, int, int] | None, ...]
+    body_point_qcolors: dict[tuple[int, int, int, int], QColor]
+    body_rect_specs: tuple[tuple[int, int, QColor, bool] | None, ...]
+    body_diamond_specs: tuple[tuple[int, float, QColor], ...]
+    trail_batch_keys: tuple[tuple[int, int, int, int, int] | None, ...]
+    trail_qcolors: dict[tuple[int, int, int, int, int], QColor]
+
+
+class TimelapseStarStyleCache:
+    """Precompute and cache invariant star body/trail styles across timelapse frames."""
+
+    def __init__(self) -> None:
+        self._cached_key: tuple[object, ...] | None = None
+        self._cached_arrays: tuple[np.ndarray, ...] | None = None
+        self._cached_plan: TimelapseStarStylePlan | None = None
+        self._build_count: int = 0
+
+    @property
+    def build_count(self) -> int:
+        return self._build_count
+
+    def get_or_build(
+        self,
+        *,
+        session: TimelapsePreviewSession,
+        celestial_data: CelestialData,
+        style: RenderStyle,
+        line_width_scale: float,
+        opacity_scale: float = 1.0,
+    ) -> TimelapseStarStylePlan:
+        stars = celestial_data.stars
+        config = session.config
+        outline_bright_bodies = str(style.bright_bodies_mode) == "outline"
+        clamped_opacity = max(0.0, min(1.0, float(opacity_scale)))
+        key: tuple[object, ...] = (
+            round(float(style.star_base_radius), 4),
+            round(float(style.star_visibility_boost), 4),
+            outline_bright_bodies,
+            round(float(line_width_scale), 4),
+            round(float(style.vmag_limit), 4),
+            round(clamped_opacity, 4),
+            round(float(config.star_body_vmag_limit), 4),
+            round(float(config.star_trail_vmag_limit), 4),
+            round(float(config.star_trail_base_alpha), 4),
+            round(float(config.star_trail_bright_vmag_split), 4),
+            round(float(config.star_trail_mid_vmag_split), 4),
+        )
+        arrays = (
+            stars["star_index"],
+            stars["vmag"],
+            stars["bv"],
+            stars["size_factor"],
+            stars["color_factor_base"],
+            session.trail_star_local_indices,
+            session.trail_star_vmag,
+        )
+        if (
+            self._cached_plan is not None
+            and self._cached_key == key
+            and self._cached_arrays is not None
+            and all(a is b for a, b in zip(self._cached_arrays, arrays))
+        ):
+            return self._cached_plan
+
+        plan = self._build_plan(
+            session=session,
+            celestial_data=celestial_data,
+            style=style,
+            line_width_scale=line_width_scale,
+            outline_bright_bodies=outline_bright_bodies,
+            clamped_opacity=clamped_opacity,
+        )
+        self._cached_key = key
+        self._cached_arrays = arrays
+        self._cached_plan = plan
+        self._build_count += 1
+        return plan
+
+    @staticmethod
+    def _build_plan(
+        *,
+        session: TimelapsePreviewSession,
+        celestial_data: CelestialData,
+        style: RenderStyle,
+        line_width_scale: float,
+        outline_bright_bodies: bool,
+        clamped_opacity: float,
+    ) -> TimelapseStarStylePlan:
+        stars = celestial_data.stars
+        config = session.config
+        effective_body_vmag_limit = min(
+            float(config.star_body_vmag_limit),
+            float(style.vmag_limit),
+        )
+        if stars["alt"].size == 0:
+            return TimelapseStarStylePlan(
+                outline_bright_bodies=outline_bright_bodies,
+                effective_body_vmag_limit=effective_body_vmag_limit,
+                body_draw_mask=None,
+                body_star_count=0,
+                body_point_keys=(),
+                body_point_qcolors={},
+                body_rect_specs=(),
+                body_diamond_specs=(),
+                trail_batch_keys=(),
+                trail_qcolors={},
+            )
+
+        style_arrays = render_stars.compute_star_style_arrays(
+            stars,
+            star_base_radius=float(style.star_base_radius),
+            visibility_boost=float(style.star_visibility_boost),
+            outline_bright_bodies=outline_bright_bodies,
+            outline_render_scale=float(line_width_scale),
+            draw_vmag_limit=None,
+            draw_vmag_min_exclusive=None,
+        )
+        if style_arrays is None:
+            return TimelapseStarStylePlan(
+                outline_bright_bodies=outline_bright_bodies,
+                effective_body_vmag_limit=effective_body_vmag_limit,
+                body_draw_mask=None,
+                body_star_count=0,
+                body_point_keys=(),
+                body_point_qcolors={},
+                body_rect_specs=(),
+                body_diamond_specs=(),
+                trail_batch_keys=(),
+                trail_qcolors={},
+            )
+
+        all_vmag = style_arrays.vmag
+        all_size_px = style_arrays.size_px
+        all_star_colors = style_arrays.star_colors
+
+        # 1. Precompute star-body specs (optionally filtered by effective_body_vmag_limit)
+        body_mask = all_vmag <= effective_body_vmag_limit
+        if bool(np.all(body_mask)):
+            body_draw_mask: np.ndarray | None = None
+            body_vmag = all_vmag
+            body_size_px = all_size_px
+            body_star_colors = all_star_colors
+        elif bool(np.any(body_mask)):
+            body_draw_mask = body_mask
+            body_vmag = all_vmag[body_mask]
+            body_size_px = all_size_px[body_mask]
+            body_star_colors = all_star_colors[body_mask]
+        else:
+            body_draw_mask = body_mask
+            body_vmag = all_vmag[:0]
+            body_size_px = all_size_px[:0]
+            body_star_colors = all_star_colors[:0]
+
+        body_count = int(body_vmag.size)
+        body_point_keys: list[tuple[int, int, int, int] | None] = [None] * body_count
+        body_point_qcolors: dict[tuple[int, int, int, int], QColor] = {}
+        body_rect_specs: list[tuple[int, int, QColor, bool] | None] = [None] * body_count
+        body_diamond_specs: list[tuple[int, float, QColor]] = []
+
+        diamond_scale = (
+            render_stars.STAR_OUTLINE_DIAMOND_SCALE
+            if outline_bright_bodies
+            else render_stars.STAR_DIAMOND_OVERLAY_SCALE
+        )
+        diamond_gain = (
+            render_stars.STAR_OUTLINE_DIAMOND_GAIN
+            if outline_bright_bodies
+            else render_stars.STAR_DIAMOND_OVERLAY_GAIN
+        )
+
+        vmag_list = body_vmag.tolist()
+        size_list = body_size_px.tolist()
+        r_list = body_star_colors[:, 0].tolist()
+        g_list = body_star_colors[:, 1].tolist()
+        b_list = body_star_colors[:, 2].tolist()
+        for idx in range(body_count):
+            mag = float(vmag_list[idx])
+            sz = int(size_list[idx])
+            if sz <= 0:
+                continue
+            rf = float(r_list[idx])
+            gf = float(g_list[idx])
+            bf = float(b_list[idx])
+            if not (outline_bright_bodies and mag <= BRIGHT_STAR_DIAMOND_VMAG_LIMIT):
+                color = _star_rgb_to_qcolor(rf, gf, bf)
+                if color is not None:
+                    if sz == 1:
+                        rgba_key = (
+                            color.red() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                            color.green() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                            color.blue() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                            color.alpha() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                        )
+                        if rgba_key[3] >= MIN_VISIBLE_SEGMENT_ALPHA:
+                            body_point_keys[idx] = rgba_key
+                            if rgba_key not in body_point_qcolors:
+                                body_point_qcolors[rgba_key] = QColor(*rgba_key)
+                    else:
+                        body_rect_specs[idx] = (
+                            sz,
+                            sz // 2,
+                            color,
+                            sz >= LARGE_STAR_OUTLINE_MIN_SIZE_PX,
+                        )
+
+            if mag <= BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
+                diamond_color = _star_rgb_to_qcolor(
+                    rf * diamond_gain,
+                    gf * diamond_gain,
+                    bf * diamond_gain,
+                )
+                if diamond_color is not None:
+                    bright_scale = 10.0 ** (
+                        BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG
+                        * max(
+                            0.0,
+                            min(
+                                BRIGHT_STAR_DIAMOND_VMAG_CLIP_MAX,
+                                BRIGHT_STAR_DIAMOND_VMAG_LIMIT - mag,
+                            ),
+                        )
+                    )
+                    half_diag = max(
+                        0.5, 0.5 * float(sz) * bright_scale * diamond_scale
+                    )
+                    body_diamond_specs.append((idx, half_diag, diamond_color))
+
+        # 2. Precompute trail-segment batch keys and QColors for trail stars
+        effective_trail_limit = min(
+            float(config.star_trail_vmag_limit),
+            float(style.vmag_limit),
+        )
+        star_alpha_scale = float(config.star_trail_base_alpha) * clamped_opacity
+        bright_split = float(config.star_trail_bright_vmag_split)
+        mid_split = float(config.star_trail_mid_vmag_split)
+
+        trail_vmag_list = session.trail_star_vmag.tolist()
+        trail_body_indices = session.trail_star_local_indices.tolist()
+        all_r = all_star_colors[:, 0].tolist()
+        all_g = all_star_colors[:, 1].tolist()
+        all_b = all_star_colors[:, 2].tolist()
+        trail_count = len(trail_body_indices)
+        trail_batch_keys: list[tuple[int, int, int, int, int] | None] = [
+            None
+        ] * trail_count
+        trail_qcolors: dict[tuple[int, int, int, int, int], QColor] = {}
+        all_color_count = len(all_r)
+        for col in range(trail_count):
+            mag = float(trail_vmag_list[col])
+            if mag > effective_trail_limit:
+                continue
+            body_idx = int(trail_body_indices[col])
+            if body_idx < 0 or body_idx >= all_color_count:
+                continue
+            color = _star_rgb_to_qcolor(
+                float(all_r[body_idx]),
+                float(all_g[body_idx]),
+                float(all_b[body_idx]),
+                alpha_scale=star_alpha_scale,
+            )
+            if color is None or color.alpha() < MIN_VISIBLE_SEGMENT_ALPHA:
+                continue
+            quantized_alpha = color.alpha() & TRAIL_COLOR_QUANTIZE_MASK
+            if quantized_alpha < MIN_VISIBLE_SEGMENT_ALPHA:
+                continue
+            tier = 2 if mag <= bright_split else (1 if mag <= mid_split else 0)
+            batch_key = (
+                tier,
+                color.red() & TRAIL_COLOR_QUANTIZE_MASK,
+                color.green() & TRAIL_COLOR_QUANTIZE_MASK,
+                color.blue() & TRAIL_COLOR_QUANTIZE_MASK,
+                quantized_alpha,
+            )
+            trail_batch_keys[col] = batch_key
+            if batch_key not in trail_qcolors:
+                trail_qcolors[batch_key] = QColor(
+                    batch_key[1], batch_key[2], batch_key[3], batch_key[4]
+                )
+
+        return TimelapseStarStylePlan(
+            outline_bright_bodies=outline_bright_bodies,
+            effective_body_vmag_limit=effective_body_vmag_limit,
+            body_draw_mask=body_draw_mask,
+            body_star_count=body_count,
+            body_point_keys=tuple(body_point_keys),
+            body_point_qcolors=body_point_qcolors,
+            body_rect_specs=tuple(body_rect_specs),
+            body_diamond_specs=tuple(body_diamond_specs),
+            trail_batch_keys=tuple(trail_batch_keys),
+            trail_qcolors=trail_qcolors,
+        )
+
+
 class TimelapseTrailBuffer:
     """Transparent afterimage accumulation buffer decayed by wall-clock half-life."""
 
@@ -146,6 +447,7 @@ class TimelapseTrailBuffer:
         self._last_star_alt: np.ndarray | None = None
         self._last_star_az: np.ndarray | None = None
         self._last_planet_altaz: dict[str, tuple[float, float]] = {}
+        self._fallback_style_cache = TimelapseStarStyleCache()
 
     @property
     def image(self) -> QImage | None:
@@ -205,6 +507,7 @@ class TimelapseTrailBuffer:
         current_planets: list[PlanetBody],
         line_width_scale: float,
         opacity_scale: float = 1.0,
+        star_style_plan: TimelapseStarStylePlan | None = None,
     ) -> QImage:
         """Decay accumulated trails and stamp the latest frame-to-frame motion."""
         win_w = max(1, int(frame.viewport_rect.width()))
@@ -238,18 +541,26 @@ class TimelapseTrailBuffer:
             )
 
         self._apply_decay_if_due(now_real_s)
+        plan = (
+            star_style_plan
+            if star_style_plan is not None
+            else self._fallback_style_cache.get_or_build(
+                session=session,
+                celestial_data=celestial_data,
+                style=style,
+                line_width_scale=line_width_scale,
+                opacity_scale=opacity_scale,
+            )
+        )
         self._stamp_motion_segments(
-            session=session,
-            celestial_data=celestial_data,
             frame=frame,
-            style=style,
             prev_star_alt=self._last_star_alt,
             prev_star_az=self._last_star_az,
             cur_star_alt=cur_star_alt,
             cur_star_az=cur_star_az,
             current_planets=current_planets,
             line_width_scale=line_width_scale,
-            opacity_scale=opacity_scale,
+            star_style_plan=plan,
         )
         self._last_star_alt = cur_star_alt.copy()
         self._last_star_az = cur_star_az.copy()
@@ -261,17 +572,14 @@ class TimelapseTrailBuffer:
     def _stamp_motion_segments(
         self,
         *,
-        session: TimelapsePreviewSession,
-        celestial_data: CelestialData,
         frame: FrameContext,
-        style: RenderStyle,
         prev_star_alt: np.ndarray,
         prev_star_az: np.ndarray,
         cur_star_alt: np.ndarray,
         cur_star_az: np.ndarray,
         current_planets: list[PlanetBody],
         line_width_scale: float,
-        opacity_scale: float,
+        star_style_plan: TimelapseStarStylePlan,
     ) -> None:
         assert self._image is not None
         config = self.config
@@ -292,7 +600,7 @@ class TimelapseTrailBuffer:
         )
         try:
             # 1. Stamp star segments (all trail stars up to star_trail_vmag_limit)
-            if cur_star_alt.size > 0:
+            if cur_star_alt.size > 0 and star_style_plan.trail_batch_keys:
                 alts = np.stack((prev_star_alt, cur_star_alt), axis=0)
                 azs = np.stack((prev_star_az, cur_star_az), axis=0)
                 px, py, in_fov = project_altaz_arrays_to_screen(
@@ -314,85 +622,47 @@ class TimelapseTrailBuffer:
                 )
                 valid_indices = np.nonzero(valid)[0]
                 if valid_indices.size > 0:
-                    effective_limit = min(
-                        float(config.star_trail_vmag_limit),
-                        float(style.vmag_limit),
+                    tier_widths = (
+                        float(config.star_trail_faint_width_px) * scale,
+                        float(config.star_trail_mid_width_px) * scale,
+                        float(config.star_trail_bright_width_px) * scale,
                     )
-                    style_arrays = render_stars.compute_star_style_arrays(
-                        celestial_data.stars,
-                        star_base_radius=float(style.star_base_radius),
-                        visibility_boost=float(style.star_visibility_boost),
-                        outline_bright_bodies=str(style.bright_bodies_mode) == "outline",
-                        outline_render_scale=float(line_width_scale),
-                        draw_vmag_limit=None,
-                        draw_vmag_min_exclusive=None,
-                    )
-                    if style_arrays is not None:
-                        vmag = session.trail_star_vmag
-                        body_indices = session.trail_star_local_indices
-                        star_colors = style_arrays.star_colors
-                        star_alpha_scale = float(config.star_trail_base_alpha) * max(
-                            0.0, min(1.0, float(opacity_scale))
+                    px0_list = px[0].tolist()
+                    py0_list = py[0].tolist()
+                    px1_list = px[1].tolist()
+                    py1_list = py[1].tolist()
+                    trail_keys = star_style_plan.trail_batch_keys
+                    trail_qcolors = star_style_plan.trail_qcolors
+                    batches: dict[tuple[int, int, int, int, int], list[QLineF]] = {}
+                    for col in valid_indices.tolist():
+                        key = trail_keys[col]
+                        if key is None:
+                            continue
+                        line = QLineF(
+                            px0_list[col],
+                            py0_list[col],
+                            px1_list[col],
+                            py1_list[col],
                         )
-                        bright_split = float(config.star_trail_bright_vmag_split)
-                        mid_split = float(config.star_trail_mid_vmag_split)
-                        tier_widths = (
-                            float(config.star_trail_faint_width_px) * scale,
-                            float(config.star_trail_mid_width_px) * scale,
-                            float(config.star_trail_bright_width_px) * scale,
-                        )
-                        batches: dict[tuple[int, int, int, int, int], list[QLineF]] = {}
-                        for col in valid_indices.tolist():
-                            mag = float(vmag[col])
-                            if mag > effective_limit:
-                                continue
-                            body_idx = int(body_indices[col])
-                            color = _star_rgb_to_qcolor(
-                                float(star_colors[body_idx, 0]),
-                                float(star_colors[body_idx, 1]),
-                                float(star_colors[body_idx, 2]),
-                                alpha_scale=star_alpha_scale,
-                            )
-                            if color is None or color.alpha() < MIN_VISIBLE_SEGMENT_ALPHA:
-                                continue
-                            tier = (
-                                2
-                                if mag <= bright_split
-                                else (1 if mag <= mid_split else 0)
-                            )
-                            key = (
-                                tier,
-                                color.red() & TRAIL_COLOR_QUANTIZE_MASK,
-                                color.green() & TRAIL_COLOR_QUANTIZE_MASK,
-                                color.blue() & TRAIL_COLOR_QUANTIZE_MASK,
-                                color.alpha() & TRAIL_COLOR_QUANTIZE_MASK,
-                            )
-                            line = QLineF(
-                                float(px[0, col]),
-                                float(py[0, col]),
-                                float(px[1, col]),
-                                float(py[1, col]),
-                            )
-                            batch = batches.get(key)
-                            if batch is None:
-                                batches[key] = [line]
-                            else:
-                                batch.append(line)
+                        batch = batches.get(key)
+                        if batch is None:
+                            batches[key] = [line]
+                        else:
+                            batch.append(line)
 
-                        pen = QPen()
-                        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                        for (tier, r, g, b, a), lines in batches.items():
-                            if a < MIN_VISIBLE_SEGMENT_ALPHA:
-                                continue
-                            painter.setRenderHint(
-                                QPainter.RenderHint.Antialiasing,
-                                tier > 0,
-                            )
-                            pen.setWidthF(max(0.5, tier_widths[tier]))
-                            pen.setColor(QColor(r, g, b, a))
-                            painter.setPen(pen)
-                            painter.drawLines(lines)
-                        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                    pen = QPen()
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    for key, lines in batches.items():
+                        tier = key[0]
+                        painter.setRenderHint(
+                            QPainter.RenderHint.Antialiasing,
+                            tier > 0,
+                        )
+                        pen.setWidthF(max(0.5, tier_widths[tier]))
+                        pen.setColor(trail_qcolors[key])
+                        painter.setPen(pen)
+                        painter.drawLines(lines)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
             # 2. Stamp Sun / Moon / planet centerlines
             planet_alpha_u8 = int(
@@ -460,33 +730,29 @@ def draw_timelapse_star_bodies(
     geometry: ScreenGeometry,
     style: RenderStyle,
     line_width_scale: float,
+    star_style_plan: TimelapseStarStylePlan | None = None,
 ) -> None:
     """Direct QPainter rendering for stars at t_now matching normal star sizing and shapes."""
     stars = celestial_data.stars
     if stars["alt"].size == 0:
         return
 
-    outline_bright_bodies = str(style.bright_bodies_mode) == "outline"
-    outline_render_scale = float(line_width_scale)
-    effective_body_vmag_limit = min(
-        float(session.config.star_body_vmag_limit),
-        float(style.vmag_limit),
+    plan = (
+        star_style_plan
+        if star_style_plan is not None
+        else TimelapseStarStyleCache().get_or_build(
+            session=session,
+            celestial_data=celestial_data,
+            style=style,
+            line_width_scale=line_width_scale,
+        )
     )
-    style_arrays = render_stars.compute_star_style_arrays(
-        stars,
-        star_base_radius=float(style.star_base_radius),
-        visibility_boost=float(style.star_visibility_boost),
-        outline_bright_bodies=outline_bright_bodies,
-        outline_render_scale=outline_render_scale,
-        draw_vmag_limit=effective_body_vmag_limit,
-        draw_vmag_min_exclusive=None,
-    )
-    if style_arrays is None:
+    if plan.body_star_count == 0:
         return
 
-    if style_arrays.draw_mask is not None:
-        alts = stars["alt"][style_arrays.draw_mask]
-        azs = stars["az"][style_arrays.draw_mask]
+    if plan.body_draw_mask is not None:
+        alts = stars["alt"][plan.body_draw_mask]
+        azs = stars["az"][plan.body_draw_mask]
     else:
         alts = stars["alt"]
         azs = stars["az"]
@@ -503,6 +769,7 @@ def draw_timelapse_star_bodies(
     if visible.size == 0:
         return
 
+    outline_bright_bodies = plan.outline_bright_bodies
     if float(style.sky_disc_alpha) > 0.0:
         render_stars.draw_bright_star_underlay(
             painter,
@@ -511,48 +778,29 @@ def draw_timelapse_star_bodies(
             viewer,
             float(style.star_base_radius),
             outline_bright_bodies=outline_bright_bodies,
-            outline_render_scale=outline_render_scale,
+            outline_render_scale=float(line_width_scale),
             draw_vmag_limit=min(
                 float(session.config.star_underlay_vmag_limit),
-                effective_body_vmag_limit,
+                plan.effective_body_vmag_limit,
             ),
         )
 
-    vmag = style_arrays.vmag
-    size_px = style_arrays.size_px
-    star_colors = style_arrays.star_colors
-    ix_arr = np.round(px).astype(int)
-    iy_arr = np.round(py).astype(int)
+    ix_list = np.round(px).astype(int).tolist()
+    iy_list = np.round(py).astype(int).tolist()
     vis_list = visible.tolist()
-    ix_list = ix_arr.tolist()
-    iy_list = iy_arr.tolist()
-    vmag_list = vmag.tolist()
-    size_list = size_px.tolist()
-    r_list = star_colors[:, 0].tolist()
-    g_list = star_colors[:, 1].tolist()
-    b_list = star_colors[:, 2].tolist()
+    point_keys = plan.body_point_keys
+    point_qcolors = plan.body_point_qcolors
+    rect_specs = plan.body_rect_specs
 
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     try:
         point_batches: dict[tuple[int, int, int, int], list[QPoint]] = {}
+        outline_pen = QPen()
+        outline_pen.setWidthF(LARGE_STAR_OUTLINE_WIDTH_PX)
         for idx in vis_list:
-            mag = float(vmag_list[idx])
-            if outline_bright_bodies and mag <= BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
-                continue
-            sz = int(size_list[idx])
-            if sz <= 0:
-                continue
-            color = _star_rgb_to_qcolor(r_list[idx], g_list[idx], b_list[idx])
-            if color is None:
-                continue
-            if sz == 1:
-                rgba_key = (
-                    color.red() & FAINT_STAR_POINT_QUANTIZE_MASK,
-                    color.green() & FAINT_STAR_POINT_QUANTIZE_MASK,
-                    color.blue() & FAINT_STAR_POINT_QUANTIZE_MASK,
-                    color.alpha() & FAINT_STAR_POINT_QUANTIZE_MASK,
-                )
+            rgba_key = point_keys[idx]
+            if rgba_key is not None:
                 pt = QPoint(ix_list[idx], iy_list[idx])
                 batch = point_batches.get(rgba_key)
                 if batch is None:
@@ -560,12 +808,15 @@ def draw_timelapse_star_bodies(
                 else:
                     batch.append(pt)
                 continue
-            half = sz // 2
+            rect_spec = rect_specs[idx]
+            if rect_spec is None:
+                continue
+            sz, half, color, is_outline = rect_spec
             x0 = ix_list[idx] - half
             y0 = iy_list[idx] - half
-            if sz >= LARGE_STAR_OUTLINE_MIN_SIZE_PX:
-                pen = QPen(color, LARGE_STAR_OUTLINE_WIDTH_PX)
-                painter.setPen(pen)
+            if is_outline:
+                outline_pen.setColor(color)
+                painter.setPen(outline_pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(x0, y0, sz - 1, sz - 1)
             else:
@@ -574,65 +825,37 @@ def draw_timelapse_star_bodies(
         if point_batches:
             point_pen = QPen()
             point_pen.setWidth(1)
-            for (pr, pg, pb, pa), points in point_batches.items():
-                if pa < MIN_VISIBLE_SEGMENT_ALPHA:
-                    continue
-                point_pen.setColor(QColor(pr, pg, pb, pa))
+            for rgba_key, points in point_batches.items():
+                point_pen.setColor(point_qcolors[rgba_key])
                 painter.setPen(point_pen)
                 painter.drawPoints(points)
 
-        diamond_scale = (
-            render_stars.STAR_OUTLINE_DIAMOND_SCALE
-            if outline_bright_bodies
-            else render_stars.STAR_DIAMOND_OVERLAY_SCALE
-        )
-        diamond_gain = (
-            render_stars.STAR_OUTLINE_DIAMOND_GAIN
-            if outline_bright_bodies
-            else render_stars.STAR_DIAMOND_OVERLAY_GAIN
-        )
-        for idx in vis_list:
-            mag = float(vmag_list[idx])
-            if mag > BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
-                continue
-            sz = int(size_list[idx])
-            if sz <= 0:
-                continue
-            color = _star_rgb_to_qcolor(
-                r_list[idx] * diamond_gain,
-                g_list[idx] * diamond_gain,
-                b_list[idx] * diamond_gain,
-            )
-            if color is None:
-                continue
-            bright_scale = 10.0 ** (
-                BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG
-                * max(
-                    0.0,
-                    min(
-                        BRIGHT_STAR_DIAMOND_VMAG_CLIP_MAX,
-                        BRIGHT_STAR_DIAMOND_VMAG_LIMIT - mag,
-                    ),
-                )
-            )
-            half_diag = max(0.5, 0.5 * float(sz) * bright_scale * diamond_scale)
-            cx = float(ix_list[idx])
-            cy = float(iy_list[idx])
-            diamond = QPolygonF(
-                [
-                    QPointF(cx, cy - half_diag),
-                    QPointF(cx + half_diag, cy),
-                    QPointF(cx, cy + half_diag),
-                    QPointF(cx - half_diag, cy),
-                ]
-            )
+        if plan.body_diamond_specs:
+            in_fov_list = in_fov.tolist()
+            diamond_pen = QPen()
+            diamond_pen.setWidthF(DIAMOND_OUTLINE_WIDTH_PX)
             if outline_bright_bodies:
-                painter.setPen(QPen(color, DIAMOND_OUTLINE_WIDTH_PX))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPolygon(diamond)
             else:
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(color)
+            for idx, half_diag, color in plan.body_diamond_specs:
+                if not in_fov_list[idx]:
+                    continue
+                cx = float(ix_list[idx])
+                cy = float(iy_list[idx])
+                diamond = QPolygonF(
+                    [
+                        QPointF(cx, cy - half_diag),
+                        QPointF(cx + half_diag, cy),
+                        QPointF(cx, cy + half_diag),
+                        QPointF(cx - half_diag, cy),
+                    ]
+                )
+                if outline_bright_bodies:
+                    diamond_pen.setColor(color)
+                    painter.setPen(diamond_pen)
+                else:
+                    painter.setBrush(color)
                 painter.drawPolygon(diamond)
     finally:
         painter.restore()
@@ -1041,6 +1264,7 @@ class TimelapseRenderState:
         self.diffuse_sky_cache = TimelapseDiffuseSkyCache(config=config)
         self.ground_cache = TimelapseGroundForegroundCache(config=config)
         self.trail_buffer = TimelapseTrailBuffer(config=config)
+        self.star_style_cache = TimelapseStarStyleCache()
         self._frame_image: QImage | None = None
         self._static_bg_key: tuple[object, ...] | None = None
         self._static_bg_image: QImage | None = None
@@ -1505,6 +1729,13 @@ def render_timelapse_scene_into_painter(
     trail_opacity_scale = (
         SIMPLIFIED_STAR_TRAIL_ALPHA_SCALE if simplified_view_active else 1.0
     )
+    star_style_plan = render_state.star_style_cache.get_or_build(
+        session=session,
+        celestial_data=scene.celestial_data,
+        style=style,
+        line_width_scale=line_width_scale,
+        opacity_scale=trail_opacity_scale,
+    )
     trail_image = render_state.trail_buffer.update_and_get_image(
         session=session,
         celestial_data=scene.celestial_data,
@@ -1513,6 +1744,7 @@ def render_timelapse_scene_into_painter(
         current_planets=scene.dynamic_planets or scene.celestial_data.planets,
         line_width_scale=line_width_scale,
         opacity_scale=trail_opacity_scale,
+        star_style_plan=star_style_plan,
     )
     painter.drawImage(0, 0, trail_image)
 
@@ -1533,6 +1765,7 @@ def render_timelapse_scene_into_painter(
             geometry=frame.geometry,
             style=style,
             line_width_scale=line_width_scale,
+            star_style_plan=star_style_plan,
         )
     finally:
         painter.restore()

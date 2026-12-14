@@ -949,3 +949,138 @@ def test_ground_foreground_cache_locks_fixed_when_over_budget(monkeypatch) -> No
     assert img2 is not img1
     img3 = cache.render(frame=frame, scene=_scene_for_sun(-9.0), style=style, hud=hud)
     assert img3 is img2
+
+
+def test_timelapse_star_style_cache_reuses_plan_across_frames() -> None:
+    from dataclasses import replace
+
+    from PySide6.QtGui import QFont
+    from PySide6.QtWidgets import QApplication
+
+    from zstarview.render.render_types import RenderStyle
+    from zstarview.render.timelapse_preview import TimelapseStarStyleCache
+    from zstarview.types import CelestialData
+
+    _app = QApplication.instance() or QApplication([])
+
+    catalog = _sample_star_catalog()
+    t0 = astropy.time.Time("2026-06-01T12:00:00", scale="utc")
+    cfg = TimelapsePreviewConfig(
+        star_body_vmag_limit=6.0,
+        star_trail_vmag_limit=6.0,
+    )
+    session = TimelapsePreviewSession.start(
+        start_time=t0,
+        start_monotonic_s=0.0,
+        lat_deg=35.0,
+        lon_deg=139.0,
+        observer_height_m=0.0,
+        star_catalog_np=catalog,
+        initial_planets=[
+            PlanetBody(
+                name="sun",
+                alt=-15.0,
+                az=210.0,
+                symbol="S",
+                is_visible=False,
+            )
+        ],
+        base_icrs_to_altaz=np.eye(3, dtype=np.float64),
+        config=cfg,
+    )
+
+    def _celestial() -> CelestialData:
+        return CelestialData(
+            time=session.current_time,
+            planets=[],
+            stars=session.current_stars,
+            deep_sky_objects={
+                "id": np.array([], dtype=object),
+                "name": np.array([], dtype=object),
+                "type": np.array([], dtype=object),
+                "alt": np.array([], dtype=float),
+                "az": np.array([], dtype=float),
+                "vmag": np.array([], dtype=float),
+                "major_arcmin": np.array([], dtype=float),
+                "minor_arcmin": np.array([], dtype=float),
+                "pa_deg": np.array([], dtype=float),
+            },
+            celestial_equator_points=[],
+            ecliptic_points=[],
+            horizon_points=[],
+        )
+
+    style = RenderStyle(
+        visual_preset="night",
+        text_font=QFont(),
+        status_line_font=QFont(),
+        show_background_gradient=False,
+        show_custom_window_frame=False,
+        show_observation_info=False,
+        show_dso=False,
+        show_asterisms=False,
+        show_guidelines=False,
+        moon_style="sphere",
+        moon_scale=1,
+        bright_bodies_mode="bright",
+        star_base_radius=3.5,
+        star_visibility_boost=1.0,
+        asterism_visibility_boost=1.0,
+        earth_guide_visibility_boost=1.0,
+        vmag_limit=6.0,
+        sky_disc_altaz_rings="off",
+        sky_disc_altaz_rings_hover="off",
+        cloud_disc_alpha=0.0,
+        satellite_opacity=0.0,
+        terrain_horizon_opacity=0.0,
+        earth_guide_opacity=0.0,
+    )
+
+    cache = TimelapseStarStyleCache()
+    plan1 = cache.get_or_build(
+        session=session,
+        celestial_data=_celestial(),
+        style=style,
+        line_width_scale=1.0,
+        opacity_scale=1.0,
+    )
+    assert cache.build_count == 1
+    assert plan1.body_star_count == 6
+    assert len(plan1.body_diamond_specs) == 2
+    assert sum(1 for k in plan1.trail_batch_keys if k is not None) == 6
+
+    # Advancing time updates alt/az but keeps catalog columns identical -> cache hit
+    session.advance_to_elapsed(600.0)
+    plan2 = cache.get_or_build(
+        session=session,
+        celestial_data=_celestial(),
+        style=style,
+        line_width_scale=1.0,
+        opacity_scale=1.0,
+    )
+    assert plan2 is plan1
+    assert cache.build_count == 1
+
+    # Lowering vmag_limit invalidates and filters both body and trail styles
+    plan3 = cache.get_or_build(
+        session=session,
+        celestial_data=_celestial(),
+        style=replace(style, vmag_limit=3.0),
+        line_width_scale=1.0,
+        opacity_scale=1.0,
+    )
+    assert plan3 is not plan1
+    assert cache.build_count == 2
+    assert plan3.body_star_count == 2
+    assert sum(1 for k in plan3.trail_batch_keys if k is not None) == 2
+
+    # Changing opacity_scale invalidates
+    plan4 = cache.get_or_build(
+        session=session,
+        celestial_data=_celestial(),
+        style=replace(style, vmag_limit=3.0),
+        line_width_scale=1.0,
+        opacity_scale=0.5,
+    )
+    assert plan4 is not plan3
+    assert cache.build_count == 3
