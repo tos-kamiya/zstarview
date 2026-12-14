@@ -135,30 +135,26 @@ def _load_display_asset(path: str, mtime_ns: int) -> tuple[np.ndarray, tuple[int
     return data, bands
 
 
-def _sample_galactic_asset(
+def load_diffuse_sky_asset(source: str) -> tuple[np.ndarray, tuple[int, ...]] | None:
+    """Load and cache the display asset for the selected diffuse-sky source."""
+    cache_path = molecular_cloud_cache_path(source)
+    if not cache_path.is_file():
+        return None
+    try:
+        stat = cache_path.stat()
+    except OSError:
+        return None
+    return _load_display_asset(str(cache_path), int(stat.st_mtime_ns))
+
+
+def sample_diffuse_sky_rgb_from_matrix(
     data: np.ndarray,
     bands: tuple[int, ...],
     *,
-    alt_deg: np.ndarray,
-    az_deg: np.ndarray,
-    time_obj: Time,
-    observer_lat_deg: float,
-    observer_lon_deg: float,
+    altaz_vectors: np.ndarray,
+    icrs_to_altaz: np.ndarray,
 ) -> np.ndarray:
-    location = EarthLocation(
-        lat=float(observer_lat_deg) * u.deg,
-        lon=float(observer_lon_deg) * u.deg,
-    )
-    alt_rad = np.radians(alt_deg)
-    az_rad = np.radians(az_deg)
-    altaz_vectors = np.column_stack(
-        (
-            np.cos(alt_rad) * np.cos(az_rad),
-            np.cos(alt_rad) * np.sin(az_rad),
-            np.sin(alt_rad),
-        )
-    )
-    icrs_to_altaz = build_icrs_to_altaz_matrix(time_obj, location)
+    """Sample raw diffuse-sky RGB values from precomputed alt/az vectors and rotation matrix."""
     icrs_vectors = altaz_vectors @ icrs_to_altaz
     galactic_vectors = icrs_vectors @ _ICRS_TO_GALACTIC.T
     gal_lon = np.degrees(np.arctan2(galactic_vectors[:, 1], galactic_vectors[:, 0])) % 360.0
@@ -203,6 +199,53 @@ def _sample_galactic_asset(
     else:
         result = np.column_stack((red, green, blue))
     return result
+
+
+def apply_diffuse_sky_tone_mapping(
+    rgb: np.ndarray,
+    bands: tuple[int, ...],
+) -> np.ndarray:
+    """Apply gamma, value knee, and AKARI palette scale to sampled diffuse-sky RGB."""
+    mapped = np.power(
+        np.clip(rgb, 0.0, 1.0),
+        1.0 if not bands else MOLECULAR_CLOUD_GAMMA,
+    )
+    mapped = _apply_molecular_cloud_value_knee(mapped)
+    if bands and MOLECULAR_CLOUD_PALETTE == "akari-two-band-color-adjusted":
+        mapped = mapped * _AKARI_TWO_BAND_COLOR_SCALE
+    return mapped
+
+
+def _sample_galactic_asset(
+    data: np.ndarray,
+    bands: tuple[int, ...],
+    *,
+    alt_deg: np.ndarray,
+    az_deg: np.ndarray,
+    time_obj: Time,
+    observer_lat_deg: float,
+    observer_lon_deg: float,
+) -> np.ndarray:
+    location = EarthLocation(
+        lat=float(observer_lat_deg) * u.deg,
+        lon=float(observer_lon_deg) * u.deg,
+    )
+    alt_rad = np.radians(alt_deg)
+    az_rad = np.radians(az_deg)
+    altaz_vectors = np.column_stack(
+        (
+            np.cos(alt_rad) * np.cos(az_rad),
+            np.cos(alt_rad) * np.sin(az_rad),
+            np.sin(alt_rad),
+        )
+    )
+    icrs_to_altaz = build_icrs_to_altaz_matrix(time_obj, location)
+    return sample_diffuse_sky_rgb_from_matrix(
+        data,
+        bands,
+        altaz_vectors=altaz_vectors,
+        icrs_to_altaz=icrs_to_altaz,
+    )
 
 
 def _upscale_molecular_cloud_overlay(
@@ -289,13 +332,7 @@ def render_molecular_cloud_overlay(
         observer_lat_deg=float(observer_lat_deg),
         observer_lon_deg=float(observer_lon_deg),
     )
-    rgb = np.power(
-        np.clip(rgb, 0.0, 1.0),
-        1.0 if not bands else MOLECULAR_CLOUD_GAMMA,
-    )
-    rgb = _apply_molecular_cloud_value_knee(rgb)
-    if bands and MOLECULAR_CLOUD_PALETTE == "akari-two-band-color-adjusted":
-        rgb *= _AKARI_TWO_BAND_COLOR_SCALE
+    rgb = apply_diffuse_sky_tone_mapping(rgb, bands)
     night_amount = 1.0 - _smoothstep(
         MOLECULAR_CLOUD_FULL_SUN_ALT_DEG,
         MOLECULAR_CLOUD_MAX_SUN_ALT_DEG,

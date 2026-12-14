@@ -56,10 +56,14 @@ class StarRenderCache:
 
 
 _MAG2_TO_MAG1_SIZE_SCALE = 10.0 ** 0.12
-_DIAMOND_OVERLAY_GAIN = 0.85
-_OUTLINE_DIAMOND_GAIN = 1.25
-_DIAMOND_OVERLAY_SCALE = 0.72
-_OUTLINE_DIAMOND_SCALE = 1.0
+STAR_DIAMOND_OVERLAY_GAIN = 0.85
+STAR_OUTLINE_DIAMOND_GAIN = 1.25
+STAR_DIAMOND_OVERLAY_SCALE = 0.72
+STAR_OUTLINE_DIAMOND_SCALE = 1.0
+_DIAMOND_OVERLAY_GAIN = STAR_DIAMOND_OVERLAY_GAIN
+_OUTLINE_DIAMOND_GAIN = STAR_OUTLINE_DIAMOND_GAIN
+_DIAMOND_OVERLAY_SCALE = STAR_DIAMOND_OVERLAY_SCALE
+_OUTLINE_DIAMOND_SCALE = STAR_OUTLINE_DIAMOND_SCALE
 _SCENIC_DARK_UNDERLAY_ALPHA = 85
 _SCENIC_DARK_UNDERLAY_WIDTH = 1.0
 
@@ -735,6 +739,28 @@ def _star_style_arrays(
         _star_style_cache.insert(0, _StarStyleCacheEntry(params, inputs, arrays))
         del _star_style_cache[_STAR_STYLE_CACHE_SIZE:]
     return arrays
+
+
+def compute_star_style_arrays(
+    stars: StarsTable,
+    *,
+    star_base_radius: float,
+    visibility_boost: float,
+    outline_bright_bodies: bool,
+    outline_render_scale: float,
+    draw_vmag_limit: float | None,
+    draw_vmag_min_exclusive: float | None = None,
+) -> _StarStyleArrays | None:
+    """Public wrapper around cached per-star size and color computation."""
+    return _star_style_arrays(
+        stars,
+        star_base_radius=star_base_radius,
+        visibility_boost=visibility_boost,
+        outline_bright_bodies=outline_bright_bodies,
+        outline_render_scale=outline_render_scale,
+        draw_vmag_limit=draw_vmag_limit,
+        draw_vmag_min_exclusive=draw_vmag_min_exclusive,
+    )
 
 
 def warm_up_star_kernels() -> None:

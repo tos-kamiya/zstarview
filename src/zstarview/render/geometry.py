@@ -45,6 +45,52 @@ def _normalized_to_screen_xy_vectorized(
     )
 
 
+def project_altaz_arrays_to_screen(
+    alt_deg: np.ndarray,
+    az_deg: np.ndarray,
+    *,
+    view_center: tuple[float, float],
+    edge_fov_deg: float,
+    content_fov_deg: float,
+    geometry: ScreenGeometry,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Vectorized Alt/Az -> screen (px, py, in_fov) projection."""
+    center_alt, center_az = view_center
+    alt1 = math.radians(float(center_alt))
+    az1 = math.radians(float(center_az))
+    alt2 = np.radians(np.asarray(alt_deg, dtype=np.float64))
+    az2 = np.radians(np.asarray(az_deg, dtype=np.float64))
+
+    sin_alt1 = math.sin(alt1)
+    cos_alt1 = math.cos(alt1)
+    sin_alt2 = np.sin(alt2)
+    cos_alt2 = np.cos(alt2)
+    daz = az2 - az1
+    cos_daz = np.cos(daz)
+    sin_daz = np.sin(daz)
+
+    cos_theta = np.clip(
+        sin_alt1 * sin_alt2 + cos_alt1 * cos_alt2 * cos_daz, -1.0, 1.0
+    )
+    theta = np.arccos(cos_theta)
+    in_fov = np.degrees(theta) <= float(content_fov_deg)
+
+    edge_fov_rad = math.radians(max(1.0e-6, float(edge_fov_deg)))
+    r = theta / edge_fov_rad
+
+    dx = cos_alt2 * sin_daz
+    dy = cos_alt1 * sin_alt2 - sin_alt1 * cos_alt2 * cos_daz
+    length = np.hypot(dx, dy)
+    safe_len = np.where(length > 1.0e-12, length, 1.0)
+    dx_norm = np.where(length > 1.0e-12, dx / safe_len, 0.0)
+    dy_norm = np.where(length > 1.0e-12, dy / safe_len, 0.0)
+
+    nx = r * dx_norm
+    ny = -r * dy_norm
+    px, py = _normalized_to_screen_xy_vectorized(nx, ny, geometry)
+    return px, py, in_fov
+
+
 def get_screen_geometry(
     width_px: int,
     height_px: int,

@@ -26,7 +26,7 @@ from . import stars as render_stars
 from . import time_of_day_marker as render_time_of_day_marker
 from . import zstarview_pipeline
 from .aerosol_profile import bundled_aod550_or_default
-from .molecular_cloud_constants import MOLECULAR_CLOUD_GAMMA
+from .geometry import project_altaz_arrays_to_screen
 from .photometry import planet_marker_color
 from .qt_image import np_rgba_to_qimage
 from .render_types import FrameContext, RenderHudState, RenderSceneData, RenderStyle
@@ -38,7 +38,6 @@ ALPHA_CHANNEL_MAX = 255
 U8_LUT_SIZE = 256
 MIN_RENDER_DIM_PX = 2
 MIN_VISIBLE_SEGMENT_ALPHA = 2
-ANGULAR_LENGTH_EPSILON = 1.0e-12
 TIME_OF_DAY_MARKER_MAX_ALT_DEG = 3.0
 TIME_OF_DAY_MARKER_SAMPLE_COUNT = 4
 SIMPLIFIED_STAR_TRAIL_ALPHA_SCALE = 0.85
@@ -88,55 +87,6 @@ def _scaled_geometry(
         ),
         radius=max(1, int(round(float(geometry.radius) * min(sx, sy)))),
     )
-
-
-def project_altaz_arrays_to_screen(
-    alt_deg: np.ndarray,
-    az_deg: np.ndarray,
-    *,
-    view_center: tuple[float, float],
-    edge_fov_deg: float,
-    content_fov_deg: float,
-    geometry: ScreenGeometry,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Vectorized Alt/Az -> screen (px, py, in_fov) projection matching ``altaz_to_normalized_xy``."""
-    center_alt, center_az = view_center
-    alt1 = math.radians(float(center_alt))
-    az1 = math.radians(float(center_az))
-    alt2 = np.radians(np.asarray(alt_deg, dtype=np.float64))
-    az2 = np.radians(np.asarray(az_deg, dtype=np.float64))
-
-    sin_alt1 = math.sin(alt1)
-    cos_alt1 = math.cos(alt1)
-    sin_alt2 = np.sin(alt2)
-    cos_alt2 = np.cos(alt2)
-    daz = az2 - az1
-    cos_daz = np.cos(daz)
-    sin_daz = np.sin(daz)
-
-    cos_theta = np.clip(
-        sin_alt1 * sin_alt2 + cos_alt1 * cos_alt2 * cos_daz, -1.0, 1.0
-    )
-    theta = np.arccos(cos_theta)
-    in_fov = np.degrees(theta) <= float(content_fov_deg)
-
-    edge_fov_rad = math.radians(max(1.0e-6, float(edge_fov_deg)))
-    r = theta / edge_fov_rad
-
-    dx = cos_alt2 * sin_daz
-    dy = cos_alt1 * sin_alt2 - sin_alt1 * cos_alt2 * cos_daz
-    length = np.hypot(dx, dy)
-    safe_len = np.where(length > ANGULAR_LENGTH_EPSILON, length, 1.0)
-    dx_norm = np.where(length > ANGULAR_LENGTH_EPSILON, dx / safe_len, 0.0)
-    dy_norm = np.where(length > ANGULAR_LENGTH_EPSILON, dy / safe_len, 0.0)
-
-    nx = r * dx_norm
-    ny = -r * dy_norm
-    cx, cy = geometry.center
-    radius = float(geometry.radius)
-    px = float(cx) + nx * radius
-    py = float(cy) + ny * radius
-    return px, py, in_fov
 
 
 def build_decay_lut(decay_factor: float, *, min_step: int = 1) -> np.ndarray:
@@ -368,7 +318,7 @@ class TimelapseTrailBuffer:
                         float(config.star_trail_vmag_limit),
                         float(style.vmag_limit),
                     )
-                    style_arrays = render_stars._star_style_arrays(
+                    style_arrays = render_stars.compute_star_style_arrays(
                         celestial_data.stars,
                         star_base_radius=float(style.star_base_radius),
                         visibility_boost=float(style.star_visibility_boost),
@@ -522,7 +472,7 @@ def draw_timelapse_star_bodies(
         float(session.config.star_body_vmag_limit),
         float(style.vmag_limit),
     )
-    style_arrays = render_stars._star_style_arrays(
+    style_arrays = render_stars.compute_star_style_arrays(
         stars,
         star_base_radius=float(style.star_base_radius),
         visibility_boost=float(style.star_visibility_boost),
@@ -632,14 +582,14 @@ def draw_timelapse_star_bodies(
                 painter.drawPoints(points)
 
         diamond_scale = (
-            render_stars._OUTLINE_DIAMOND_SCALE
+            render_stars.STAR_OUTLINE_DIAMOND_SCALE
             if outline_bright_bodies
-            else render_stars._DIAMOND_OVERLAY_SCALE
+            else render_stars.STAR_DIAMOND_OVERLAY_SCALE
         )
         diamond_gain = (
-            render_stars._OUTLINE_DIAMOND_GAIN
+            render_stars.STAR_OUTLINE_DIAMOND_GAIN
             if outline_bright_bodies
-            else render_stars._DIAMOND_OVERLAY_GAIN
+            else render_stars.STAR_DIAMOND_OVERLAY_GAIN
         )
         for idx in vis_list:
             mag = float(vmag_list[idx])
@@ -920,16 +870,7 @@ class TimelapseDiffuseSkyCache:
             > render_molecular_cloud_overlay.MOLECULAR_CLOUD_MAX_SUN_ALT_DEG
         ):
             return None
-        cache_path = render_molecular_cloud_overlay.molecular_cloud_cache_path(source)
-        if not cache_path.is_file():
-            return None
-        try:
-            stat = cache_path.stat()
-        except OSError:
-            return None
-        asset = render_molecular_cloud_overlay._load_display_asset(
-            str(cache_path), int(stat.st_mtime_ns)
-        )
+        asset = render_molecular_cloud_overlay.load_diffuse_sky_asset(source)
         if asset is None:
             return None
         data, bands = asset
@@ -942,54 +883,13 @@ class TimelapseDiffuseSkyCache:
         if grid.altaz_vectors.size == 0:
             return None
 
-        icrs_vectors = grid.altaz_vectors @ icrs_to_altaz
-        galactic_vectors = (
-            icrs_vectors @ render_molecular_cloud_overlay._ICRS_TO_GALACTIC.T
+        rgb = render_molecular_cloud_overlay.sample_diffuse_sky_rgb_from_matrix(
+            data,
+            bands,
+            altaz_vectors=grid.altaz_vectors,
+            icrs_to_altaz=icrs_to_altaz,
         )
-        gal_lon = (
-            np.degrees(np.arctan2(galactic_vectors[:, 1], galactic_vectors[:, 0]))
-            % 360.0
-        )
-        gal_lat = np.degrees(np.arcsin(np.clip(galactic_vectors[:, 2], -1.0, 1.0)))
-
-        if not bands:
-            height, width = data.shape[:2]
-            x = np.floor(((180.0 - gal_lon) % 360.0) / 360.0 * width).astype(np.int64)
-            y = np.clip(
-                np.rint((90.0 - gal_lat) / 180.0 * (height - 1)), 0, height - 1
-            ).astype(np.int64)
-            rgb = data[y, x]
-        else:
-            width = data.shape[2]
-            height = data.shape[1]
-            x = np.floor(gal_lon / 360.0 * width).astype(np.int64) % width
-            y = np.clip(
-                np.rint((90.0 - gal_lat) / 180.0 * (height - 1)), 0, height - 1
-            ).astype(np.int64)
-            channels = {band: data[index, y, x] for index, band in enumerate(bands)}
-            red = channels.get(160, np.zeros_like(gal_lon, dtype=np.float32))
-            green = channels.get(140, red)
-            blue = channels.get(90, green)
-            rgb = render_molecular_cloud_overlay._apply_akari_two_band_mapping(
-                channels, np.zeros_like(gal_lon, dtype=np.float32)
-            )
-            if render_molecular_cloud_overlay.MOLECULAR_CLOUD_PALETTE not in {
-                "akari-two-band",
-                "akari-two-band-color-adjusted",
-            }:
-                rgb = np.column_stack((red, green, blue))
-
-        rgb = np.power(
-            np.clip(rgb, 0.0, 1.0),
-            1.0 if not bands else MOLECULAR_CLOUD_GAMMA,
-        )
-        rgb = render_molecular_cloud_overlay._apply_molecular_cloud_value_knee(rgb)
-        if (
-            bands
-            and render_molecular_cloud_overlay.MOLECULAR_CLOUD_PALETTE
-            == "akari-two-band-color-adjusted"
-        ):
-            rgb *= render_molecular_cloud_overlay._AKARI_TWO_BAND_COLOR_SCALE
+        rgb = render_molecular_cloud_overlay.apply_diffuse_sky_tone_mapping(rgb, bands)
 
         if ignore_sun_fade or sun_alt_deg is None:
             night_amount = 1.0
