@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
-from PySide6.QtCore import QLineF, QPointF, Qt
+from PySide6.QtCore import QLineF, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
 from ..gui.composite import SkyCompositorCache
@@ -60,6 +60,7 @@ BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG = 0.12
 LARGE_STAR_OUTLINE_MIN_SIZE_PX = 7
 LARGE_STAR_OUTLINE_WIDTH_PX = 2.0
 DIAMOND_OUTLINE_WIDTH_PX = 1.0
+FAINT_STAR_POINT_QUANTIZE_MASK = 0xF8
 
 
 def _compute_scaled_grid_size(
@@ -286,8 +287,8 @@ def draw_star_trails(
         0,
         bucket_count - 1,
     )
-    bv_rgb = bv_to_rgb_vectorized(session.star_bv)
-    vmag = session.star_vmag
+    bv_rgb = bv_to_rgb_vectorized(session.trail_star_bv)
+    vmag = session.trail_star_vmag
     is_bright_tier = vmag <= float(config.star_trail_bright_vmag_split)
     base_alpha_limit = float(config.star_trail_base_alpha) * max(
         0.0, min(1.0, float(opacity_scale))
@@ -371,8 +372,7 @@ def draw_star_trail_head_segments(
     opacity_scale: float = 1.0,
 ) -> None:
     """Draw only the leading segment from the cached trail timestamp to t_now."""
-    cur_alt = session.current_stars["alt"]
-    cur_az = session.current_stars["az"]
+    cur_alt, cur_az = session.current_trail_star_altaz
     if cur_alt.size == 0 or from_alt_deg.size != cur_alt.size:
         return
     config = session.config
@@ -399,8 +399,8 @@ def draw_star_trail_head_segments(
     if not np.any(valid):
         return
 
-    bv_rgb = bv_to_rgb_vectorized(session.star_bv)
-    is_bright = session.star_vmag <= float(config.star_trail_bright_vmag_split)
+    bv_rgb = bv_to_rgb_vectorized(session.trail_star_bv)
+    is_bright = session.trail_star_vmag <= float(config.star_trail_bright_vmag_split)
     base_alpha = float(config.star_trail_base_alpha) * max(
         0.0, min(1.0, float(opacity_scale))
     )
@@ -489,13 +489,17 @@ def draw_timelapse_star_bodies(
 
     outline_bright_bodies = str(style.bright_bodies_mode) == "outline"
     outline_render_scale = float(line_width_scale)
+    effective_body_vmag_limit = min(
+        float(session.config.star_body_vmag_limit),
+        float(style.vmag_limit),
+    )
     style_arrays = render_stars._star_style_arrays(
         stars,
         star_base_radius=float(style.star_base_radius),
         visibility_boost=float(style.star_visibility_boost),
         outline_bright_bodies=outline_bright_bodies,
         outline_render_scale=outline_render_scale,
-        draw_vmag_limit=float(session.config.star_vmag_limit),
+        draw_vmag_limit=effective_body_vmag_limit,
         draw_vmag_min_exclusive=None,
     )
     if style_arrays is None:
@@ -529,7 +533,10 @@ def draw_timelapse_star_bodies(
             float(style.star_base_radius),
             outline_bright_bodies=outline_bright_bodies,
             outline_render_scale=outline_render_scale,
-            draw_vmag_limit=float(session.config.star_vmag_limit),
+            draw_vmag_limit=min(
+                float(session.config.star_underlay_vmag_limit),
+                effective_body_vmag_limit,
+            ),
         )
 
     vmag = style_arrays.vmag
@@ -549,7 +556,8 @@ def draw_timelapse_star_bodies(
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     try:
-        # 1. Star body squares (skipped for bright stars in outline mode, matching stars.py)
+        # 1. Batch 1px faint stars by quantized RGBA via drawPoints; draw >=2px as rects
+        point_batches: dict[tuple[int, int, int, int], list[QPoint]] = {}
         for idx in vis_list:
             mag = float(vmag_list[idx])
             if outline_bright_bodies and mag <= BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
@@ -559,6 +567,21 @@ def draw_timelapse_star_bodies(
                 continue
             color = _star_rgb_to_qcolor(r_list[idx], g_list[idx], b_list[idx])
             if color is None:
+                continue
+            if sz == 1:
+                # Quantize faint point colors slightly (step 8) to maximize batching
+                rgba_key = (
+                    color.red() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                    color.green() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                    color.blue() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                    color.alpha() & FAINT_STAR_POINT_QUANTIZE_MASK,
+                )
+                pt = QPoint(ix_list[idx], iy_list[idx])
+                batch = point_batches.get(rgba_key)
+                if batch is None:
+                    point_batches[rgba_key] = [pt]
+                else:
+                    batch.append(pt)
                 continue
             half = sz // 2
             x0 = ix_list[idx] - half
@@ -570,6 +593,16 @@ def draw_timelapse_star_bodies(
                 painter.drawRect(x0, y0, sz - 1, sz - 1)
             else:
                 painter.fillRect(x0, y0, sz, sz, color)
+
+        if point_batches:
+            point_pen = QPen()
+            point_pen.setWidth(1)
+            for (pr, pg, pb, pa), points in point_batches.items():
+                if pa < MIN_VISIBLE_SEGMENT_ALPHA:
+                    continue
+                point_pen.setColor(QColor(pr, pg, pb, pa))
+                painter.setPen(point_pen)
+                painter.drawPoints(points)
 
         # 2. Bright-star diamond emphasis (vmag <= 2.0), matching stars.py
         diamond_scale = (
@@ -1402,11 +1435,12 @@ class TimelapseRenderState:
             )
         finally:
             painter.end()
+        trail_alt, trail_az = session.current_trail_star_altaz
         self._star_trail_cache_key = geom_key
         self._star_trail_cache_elapsed = now_t
         self._star_trail_cache_image = image
-        self._star_trail_cache_alt = session.current_stars["alt"].copy()
-        self._star_trail_cache_az = session.current_stars["az"].copy()
+        self._star_trail_cache_alt = trail_alt.copy()
+        self._star_trail_cache_az = trail_az.copy()
         return image, self._star_trail_cache_alt, self._star_trail_cache_az
 
 

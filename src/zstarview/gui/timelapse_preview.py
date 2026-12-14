@@ -25,9 +25,11 @@ SECONDS_PER_HOUR = 3600.0
 SECONDS_PER_DAY = 24.0 * SECONDS_PER_HOUR
 
 # Default timelapse preview configuration values (centralized to avoid magic numbers)
-DEFAULT_TIMELAPSE_TIME_SCALE = 1000.0
+DEFAULT_TIMELAPSE_TIME_SCALE = 500.0
 DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS = SECONDS_PER_DAY
-DEFAULT_TIMELAPSE_STAR_VMAG_LIMIT = 4.0
+DEFAULT_TIMELAPSE_STAR_BODY_VMAG_LIMIT = 6.0
+DEFAULT_TIMELAPSE_STAR_TRAIL_VMAG_LIMIT = 4.0
+DEFAULT_TIMELAPSE_STAR_UNDERLAY_VMAG_LIMIT = 4.0
 DEFAULT_TIMELAPSE_TICK_INTERVAL_MS = 33
 DEFAULT_TIMELAPSE_STAR_SAMPLE_STEP_SECONDS = 20.0 * SECONDS_PER_MINUTE
 DEFAULT_TIMELAPSE_PLANET_SAMPLE_STEP_SECONDS = 15.0 * SECONDS_PER_MINUTE
@@ -60,7 +62,7 @@ DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_BRIGHTNESS_FACTOR = 0.28
 DEFAULT_TIMELAPSE_STAR_TRAIL_BRIGHT_VMAG_SPLIT = 2.0
 DEFAULT_TIMELAPSE_STAR_TRAIL_MIN_WIDTH_PX = 1.0
 DEFAULT_TIMELAPSE_STAR_TRAIL_MAX_WIDTH_PX = 2.0
-DEFAULT_TIMELAPSE_STAR_TRAIL_CACHE_STEP_SECONDS = 240.0
+DEFAULT_TIMELAPSE_STAR_TRAIL_CACHE_STEP_SECONDS = 120.0
 DEFAULT_TIMELAPSE_PLANET_TRAIL_BASE_ALPHA = 0.90
 DEFAULT_TIMELAPSE_PLANET_TRAIL_WIDTH_PX = 2.0
 DEFAULT_TIMELAPSE_SUN_MOON_TRAIL_WIDTH_PX = 2.6
@@ -75,7 +77,9 @@ class TimelapsePreviewConfig:
 
     time_scale: float = DEFAULT_TIMELAPSE_TIME_SCALE
     trail_window_seconds: float = DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS
-    star_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_VMAG_LIMIT
+    star_body_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_BODY_VMAG_LIMIT
+    star_trail_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_TRAIL_VMAG_LIMIT
+    star_underlay_vmag_limit: float = DEFAULT_TIMELAPSE_STAR_UNDERLAY_VMAG_LIMIT
     tick_interval_ms: int = DEFAULT_TIMELAPSE_TICK_INTERVAL_MS
     star_sample_step_seconds: float = DEFAULT_TIMELAPSE_STAR_SAMPLE_STEP_SECONDS
     planet_sample_step_seconds: float = DEFAULT_TIMELAPSE_PLANET_SAMPLE_STEP_SECONDS
@@ -341,6 +345,13 @@ class TimelapsePreviewSession:
             star_color_factor_base, dtype=np.float64
         )
 
+        # Subset of stars that draw motion trails (brighter stars only for clarity & speed)
+        trail_mask = self.star_vmag <= float(config.star_trail_vmag_limit)
+        self.trail_star_local_indices = np.nonzero(trail_mask)[0].astype(np.int32)
+        self.trail_base_star_neu = self.base_star_neu[self.trail_star_local_indices]
+        self.trail_star_vmag = self.star_vmag[self.trail_star_local_indices]
+        self.trail_star_bv = self.star_bv[self.trail_star_local_indices]
+
         self.elapsed_virtual_seconds: float = 0.0
         self._star_samples: deque[StarTrailSample] = deque()
         self._planet_samples: deque[PlanetTrailSample] = deque()
@@ -350,14 +361,18 @@ class TimelapsePreviewSession:
         self._planet_prefetch_in_flight: bool = False
         self._planet_prefetch_target_seconds: float = 0.0
 
-        # Seed t=0 star and planet samples
+        # Seed t=0 star body positions and trail samples
         alt0, az0 = (
             neu_vectors_to_altaz_deg(self.base_star_neu)
             if self.base_star_neu.size > 0
             else (np.array([], dtype=np.float64), np.array([], dtype=np.float64))
         )
+        trail_alt0 = alt0[self.trail_star_local_indices]
+        trail_az0 = az0[self.trail_star_local_indices]
         self._star_samples.append(
-            StarTrailSample(elapsed_seconds=0.0, alt_deg=alt0, az_deg=az0)
+            StarTrailSample(
+                elapsed_seconds=0.0, alt_deg=trail_alt0, az_deg=trail_az0
+            )
         )
         self._planet_samples.append(
             PlanetTrailSample(
@@ -413,7 +428,7 @@ class TimelapsePreviewSession:
             size_scale = size_scale[idx]
             color_base = color_base[idx]
 
-        mag_mask = vmag <= float(config.star_vmag_limit)
+        mag_mask = vmag <= float(config.star_body_vmag_limit)
         catalog_index = catalog_index[mag_mask]
         unit_vectors = unit_vectors[mag_mask]
         vmag = vmag[mag_mask]
@@ -480,6 +495,11 @@ class TimelapsePreviewSession:
         return self._current_stars
 
     @property
+    def current_trail_star_altaz(self) -> tuple[np.ndarray, np.ndarray]:
+        idx = self.trail_star_local_indices
+        return self._current_stars["alt"][idx], self._current_stars["az"][idx]
+
+    @property
     def star_trail_samples(self) -> tuple[StarTrailSample, ...]:
         return tuple(self._star_samples)
 
@@ -508,7 +528,7 @@ class TimelapsePreviewSession:
         next_t = last_sample_t + step
         while next_t <= target:
             rotated = rotate_neu_vectors_diurnal(
-                self.base_star_neu, self.lat_deg, next_t
+                self.trail_base_star_neu, self.lat_deg, next_t
             )
             alt_deg, az_deg = (
                 neu_vectors_to_altaz_deg(rotated)
@@ -553,9 +573,9 @@ class TimelapsePreviewSession:
             self._planet_samples.popleft()
 
     def build_star_trail_series(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Return (elapsed_times[M], alt_deg[M, N], az_deg[M, N]) for the active window."""
-        n_stars = self.star_index.size
-        if n_stars == 0:
+        """Return (elapsed_times[M], alt_deg[M, K], az_deg[M, K]) for trail stars in the active window."""
+        n_trail = self.trail_star_local_indices.size
+        if n_trail == 0:
             empty_t = np.array([], dtype=np.float64)
             empty_2d = np.zeros((0, 0), dtype=np.float64)
             return empty_t, empty_2d, empty_2d
@@ -569,7 +589,7 @@ class TimelapsePreviewSession:
         # Exact tail start sample if window has started sliding past t=0
         if cutoff > 0.0:
             tail_rot = rotate_neu_vectors_diurnal(
-                self.base_star_neu, self.lat_deg, cutoff
+                self.trail_base_star_neu, self.lat_deg, cutoff
             )
             t_alt, t_az = neu_vectors_to_altaz_deg(tail_rot)
             times.append(cutoff)
@@ -587,10 +607,11 @@ class TimelapsePreviewSession:
             alts.append(sample.alt_deg)
             azs.append(sample.az_deg)
 
+        cur_trail_alt, cur_trail_az = self.current_trail_star_altaz
         if not times or abs(now_t - times[-1]) > 1.0e-6:
             times.append(now_t)
-            alts.append(self._current_stars["alt"])
-            azs.append(self._current_stars["az"])
+            alts.append(cur_trail_alt)
+            azs.append(cur_trail_az)
 
         return (
             np.asarray(times, dtype=np.float64),

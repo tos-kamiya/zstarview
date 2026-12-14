@@ -103,7 +103,8 @@ def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
     cfg = TimelapsePreviewConfig(
         time_scale=DEFAULT_TIMELAPSE_TIME_SCALE,
         trail_window_seconds=DEFAULT_TIMELAPSE_TRAIL_WINDOW_SECONDS,
-        star_vmag_limit=4.0,
+        star_body_vmag_limit=6.0,
+        star_trail_vmag_limit=4.0,
         star_sample_step_seconds=1800.0,
     )
     session = TimelapsePreviewSession.start(
@@ -117,13 +118,19 @@ def test_session_filters_vmag_and_applies_24h_sliding_window() -> None:
         config=cfg,
     )
 
-    # 4 of the 6 catalog stars have vmag <= 4.0
-    assert len(session.current_stars["star_index"]) == 4
-    assert float(np.max(session.current_stars["vmag"])) <= 4.0
+    # All 6 catalog stars have vmag <= 6.0 (bodies), while 4 have vmag <= 4.0 (trails)
+    assert len(session.current_stars["star_index"]) == 6
+    assert float(np.max(session.current_stars["vmag"])) <= 6.0
+    assert len(session.trail_star_local_indices) == 4
+    assert float(np.max(session.trail_star_vmag)) <= 4.0
 
-    # Advance 10 real seconds -> 10,000 virtual seconds
+    # Advance 10 real seconds -> 10 * DEFAULT_TIMELAPSE_TIME_SCALE virtual seconds
     session.advance_to_monotonic(110.0)
-    assert math.isclose(session.elapsed_virtual_seconds, 10000.0, rel_tol=1e-9)
+    assert math.isclose(
+        session.elapsed_virtual_seconds,
+        10.0 * DEFAULT_TIMELAPSE_TIME_SCALE,
+        rel_tol=1e-9,
+    )
     assert session.trail_start_elapsed_seconds == 0.0
 
     # Advance past 24 hours (e.g. 26 hours = 93,600 virtual seconds)
@@ -216,11 +223,11 @@ def test_planet_prefetch_schedule_and_sliding_trails() -> None:
 
 
 def test_format_timelapse_elapsed() -> None:
-    assert format_timelapse_elapsed(0.0, time_scale=1000.0) == "+00h 00m (x1000)"
-    assert format_timelapse_elapsed(5520.0, time_scale=1000.0) == "+01h 32m (x1000)"
+    assert format_timelapse_elapsed(0.0, time_scale=500.0) == "+00h 00m (x500)"
+    assert format_timelapse_elapsed(5520.0, time_scale=500.0) == "+01h 32m (x500)"
     assert (
-        format_timelapse_elapsed(26.0 * 3600.0 + 15.0 * 60.0, time_scale=1000.0)
-        == "+1d 02h 15m (x1000)"
+        format_timelapse_elapsed(26.0 * 3600.0 + 15.0 * 60.0, time_scale=500.0)
+        == "+1d 02h 15m (x500)"
     )
 
 
@@ -375,9 +382,9 @@ def test_format_overlay_info_lines_appends_time_suffix() -> None:
         view_center=(5.0, 180.0),
     )
     lines = format_overlay_info_lines(
-        celestial, viewer, 6.0, time_suffix="+01h 30m (x1000)"
+        celestial, viewer, 6.0, time_suffix="+01h 30m (x500)"
     )
-    assert any("+01h 30m (x1000)" in line for line in lines)
+    assert any("+01h 30m (x500)" in line for line in lines)
 
 
 def test_timelapse_input_f_key_hold_and_ctrl_f_separation() -> None:
@@ -612,7 +619,7 @@ def test_timelapse_build_inputs_and_offscreen_render_smoke() -> None:
     assert tl_style.show_asterisms is False
     assert tl_style.moon_style == "sphere"
     assert tl_scene.cloud_voxel_image is None
-    assert tl_hud.time_suffix == "+01h 30m (x1000)"
+    assert tl_hud.time_suffix == "+01h 30m (x500)"
     assert tl_hud.landscape_annotation_opacity == 1.0
 
     # Smoke-test offscreen scene rendering with trails and moving planet labels
