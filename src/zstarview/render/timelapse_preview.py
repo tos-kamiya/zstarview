@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 from PySide6.QtCore import QLineF, QPointF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
 from ..gui.composite import SkyCompositorCache
 from ..gui.timelapse_preview import (
@@ -28,6 +28,7 @@ from ..types import (
 from . import molecular_cloud_overlay as render_molecular_cloud_overlay
 from . import pipeline as shared_pipeline
 from . import sky_disc as render_sky_disc
+from . import stars as render_stars
 from . import time_of_day_marker as render_time_of_day_marker
 from . import zstarview_pipeline
 from .aerosol_profile import bundled_aod550_or_default
@@ -53,6 +54,12 @@ MOON_EXTERNAL_IMAGE_STYLE = "image"
 STAR_TRAIL_BRIGHT_TIER_ALPHA_SCALE = 1.0
 STAR_TRAIL_FAINT_TIER_ALPHA_SCALE = 0.55
 TERRAIN_HORIZON_CLIP_MIN_POINTS = 3
+BRIGHT_STAR_DIAMOND_VMAG_LIMIT = 2.0
+BRIGHT_STAR_DIAMOND_VMAG_CLIP_MAX = 4.0
+BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG = 0.12
+LARGE_STAR_OUTLINE_MIN_SIZE_PX = 7
+LARGE_STAR_OUTLINE_WIDTH_PX = 2.0
+DIAMOND_OUTLINE_WIDTH_PX = 1.0
 
 
 def _compute_scaled_grid_size(
@@ -448,21 +455,59 @@ def draw_star_trail_head_segments(
         painter.restore()
 
 
+def _star_rgb_to_qcolor(red_f: float, green_f: float, blue_f: float) -> QColor | None:
+    """Convert premultiplied star RGB float channels to straight-alpha QColor matching stars.py."""
+    r = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(red_f))))
+    g = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(green_f))))
+    b = int(min(float(ALPHA_CHANNEL_MAX), max(0.0, float(blue_f))))
+    alpha = max(r, g, b)
+    if alpha <= 0:
+        return None
+    scale = float(ALPHA_CHANNEL_MAX) / float(alpha)
+    return QColor(
+        min(ALPHA_CHANNEL_MAX, int(round(r * scale))),
+        min(ALPHA_CHANNEL_MAX, int(round(g * scale))),
+        min(ALPHA_CHANNEL_MAX, int(round(b * scale))),
+        alpha,
+    )
+
+
 def draw_timelapse_star_bodies(
     painter: QPainter,
     *,
     session: TimelapsePreviewSession,
+    celestial_data: CelestialData,
     viewer: ViewerData,
     geometry: ScreenGeometry,
     style: RenderStyle,
     line_width_scale: float,
 ) -> None:
-    """Fast direct QPainter rendering for bright stars at t_now (avoids full-frame PSF raster)."""
-    stars = session.current_stars
-    alts = stars["alt"]
-    azs = stars["az"]
-    if alts.size == 0:
+    """Direct QPainter rendering for bright stars at t_now matching normal star sizing and shapes."""
+    stars = celestial_data.stars
+    if stars["alt"].size == 0:
         return
+
+    outline_bright_bodies = str(style.bright_bodies_mode) == "outline"
+    outline_render_scale = float(line_width_scale)
+    style_arrays = render_stars._star_style_arrays(
+        stars,
+        star_base_radius=float(style.star_base_radius),
+        visibility_boost=float(style.star_visibility_boost),
+        outline_bright_bodies=outline_bright_bodies,
+        outline_render_scale=outline_render_scale,
+        draw_vmag_limit=float(session.config.star_vmag_limit),
+        draw_vmag_min_exclusive=None,
+    )
+    if style_arrays is None:
+        return
+
+    if style_arrays.draw_mask is not None:
+        alts = stars["alt"][style_arrays.draw_mask]
+        azs = stars["az"][style_arrays.draw_mask]
+    else:
+        alts = stars["alt"]
+        azs = stars["az"]
+
     px, py, in_fov = project_altaz_arrays_to_screen(
         alts,
         azs,
@@ -475,39 +520,111 @@ def draw_timelapse_star_bodies(
     if visible.size == 0:
         return
 
-    config = session.config
-    bv_rgb = bv_to_rgb_vectorized(stars["bv"])
-    size_factor = stars["size_factor"]
-    scale = max(0.5, float(line_width_scale))
-    r_min = float(config.star_body_min_radius_px) * scale
-    r_max = float(config.star_body_max_radius_px) * scale
-    radii = r_min + (r_max - r_min) * np.clip(size_factor, 0.0, 1.0)
+    if float(style.sky_disc_alpha) > 0.0:
+        render_stars.draw_bright_star_underlay(
+            painter,
+            geometry,
+            celestial_data,
+            viewer,
+            float(style.star_base_radius),
+            outline_bright_bodies=outline_bright_bodies,
+            outline_render_scale=outline_render_scale,
+            draw_vmag_limit=float(session.config.star_vmag_limit),
+        )
+
+    vmag = style_arrays.vmag
+    size_px = style_arrays.size_px
+    star_colors = style_arrays.star_colors
+    ix_arr = np.round(px).astype(int)
+    iy_arr = np.round(py).astype(int)
     vis_list = visible.tolist()
-    px_list = px.tolist()
-    py_list = py.tolist()
-    rad_list = radii.tolist()
-    r_list = bv_rgb[:, 0].tolist()
-    g_list = bv_rgb[:, 1].tolist()
-    b_list = bv_rgb[:, 2].tolist()
+    ix_list = ix_arr.tolist()
+    iy_list = iy_arr.tolist()
+    vmag_list = vmag.tolist()
+    size_list = size_px.tolist()
+    r_list = star_colors[:, 0].tolist()
+    g_list = star_colors[:, 1].tolist()
+    b_list = star_colors[:, 2].tolist()
 
     painter.save()
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     try:
-        if float(style.sky_disc_alpha) > 0.0:
-            underlay_margin = float(config.star_underlay_margin_px) * scale
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, int(config.star_underlay_alpha)))
-            for idx in vis_list:
-                r = rad_list[idx] + underlay_margin
-                painter.drawEllipse(QPointF(px_list[idx], py_list[idx]), r, r)
-
-        painter.setPen(Qt.PenStyle.NoPen)
+        # 1. Star body squares (skipped for bright stars in outline mode, matching stars.py)
         for idx in vis_list:
-            r = rad_list[idx]
-            painter.setBrush(
-                QColor(r_list[idx], g_list[idx], b_list[idx], ALPHA_CHANNEL_MAX)
+            mag = float(vmag_list[idx])
+            if outline_bright_bodies and mag <= BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
+                continue
+            sz = int(size_list[idx])
+            if sz <= 0:
+                continue
+            color = _star_rgb_to_qcolor(r_list[idx], g_list[idx], b_list[idx])
+            if color is None:
+                continue
+            half = sz // 2
+            x0 = ix_list[idx] - half
+            y0 = iy_list[idx] - half
+            if sz >= LARGE_STAR_OUTLINE_MIN_SIZE_PX:
+                pen = QPen(color, LARGE_STAR_OUTLINE_WIDTH_PX)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(x0, y0, sz - 1, sz - 1)
+            else:
+                painter.fillRect(x0, y0, sz, sz, color)
+
+        # 2. Bright-star diamond emphasis (vmag <= 2.0), matching stars.py
+        diamond_scale = (
+            render_stars._OUTLINE_DIAMOND_SCALE
+            if outline_bright_bodies
+            else render_stars._DIAMOND_OVERLAY_SCALE
+        )
+        diamond_gain = (
+            render_stars._OUTLINE_DIAMOND_GAIN
+            if outline_bright_bodies
+            else render_stars._DIAMOND_OVERLAY_GAIN
+        )
+        for idx in vis_list:
+            mag = float(vmag_list[idx])
+            if mag > BRIGHT_STAR_DIAMOND_VMAG_LIMIT:
+                continue
+            sz = int(size_list[idx])
+            if sz <= 0:
+                continue
+            color = _star_rgb_to_qcolor(
+                r_list[idx] * diamond_gain,
+                g_list[idx] * diamond_gain,
+                b_list[idx] * diamond_gain,
             )
-            painter.drawEllipse(QPointF(px_list[idx], py_list[idx]), r, r)
+            if color is None:
+                continue
+            bright_scale = 10.0 ** (
+                BRIGHT_STAR_DIAMOND_EXPONENT_PER_MAG
+                * max(
+                    0.0,
+                    min(
+                        BRIGHT_STAR_DIAMOND_VMAG_CLIP_MAX,
+                        BRIGHT_STAR_DIAMOND_VMAG_LIMIT - mag,
+                    ),
+                )
+            )
+            half_diag = max(0.5, 0.5 * float(sz) * bright_scale * diamond_scale)
+            cx = float(ix_list[idx])
+            cy = float(iy_list[idx])
+            diamond = QPolygonF(
+                [
+                    QPointF(cx, cy - half_diag),
+                    QPointF(cx + half_diag, cy),
+                    QPointF(cx, cy + half_diag),
+                    QPointF(cx - half_diag, cy),
+                ]
+            )
+            if outline_bright_bodies:
+                painter.setPen(QPen(color, DIAMOND_OUTLINE_WIDTH_PX))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPolygon(diamond)
+            else:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(color)
+                painter.drawPolygon(diamond)
     finally:
         painter.restore()
 
@@ -1597,6 +1714,7 @@ def render_timelapse_scene_into_painter(
         draw_timelapse_star_bodies(
             painter,
             session=session,
+            celestial_data=scene.celestial_data,
             viewer=frame.viewer,
             geometry=frame.geometry,
             style=style,
