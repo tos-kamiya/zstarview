@@ -42,6 +42,7 @@ right now or at any other moment.
 
 - **Stars**: the sky view shows stars from the selected catalog, with asterisms and other overlays layered on top.
 - **Solar-system bodies**: supports Sun, Moon, and major planets. Minor planets (asteroids) are not displayed yet.
+- **Time-lapse preview**: hold `F` in the GUI to advance time forward at 500x with fading afterimage trails for stars (`Vmag <= 6.0`, capped by `--vmag-limit`), the Sun, the Moon, and planets; release `F` to return immediately to the normal view.
 - **Search**: search stars, asterisms, satellites, and JPL bodies with Search Objects, or look for places with Search Places. The selected result keeps a marker and label for three minutes, and can be cleared from the Search menu.
 - **Overlay groups**: the features below are grouped by display layer, and each overlay can be toggled individually from the menu or with its keyboard shortcut.
 - **Flexible location and view center**: specify the observer location with a city name, tower name, mountain name, direct latitude/longitude input, supported Google Maps coordinate URLs, or online place/station search via Nominatim. Adjust the view center with `-A` / `-Z` or the arrow keys. The HUD also shows the observer location and the current `alt/az` view center.
@@ -299,8 +300,8 @@ The GUI supports direct keyboard, mouse, and menu-based navigation, search, over
 * **← / →**: Rotate view azimuth by ±5°
 * **↑ / ↓**: Change view altitude by ±5° (clamped to -45°..90°)
 * **Shift + arrow keys**: Fine-tune view direction by 1°
-  While arrow-key input continues, the app keeps a simplified viewport-interaction mode for about 0.7 seconds after the last input. In this mode, it shows stars up to `Vmag <= 4.0`, the Sun, Moon, planets, the celestial equator, ecliptic, horizon, terrain horizon, direction labels, the zenith marker, and the celestial pole markers; full star density, sky-color disc, clouds, night lights, DSO, asterisms, and urban outlines are temporarily hidden.
-* **Space**: Cycle the display in the fixed order `normal` -> `Inverted City` -> `simplified view (no labels)` -> `simplified view (labels)` -> `Landscape view` -> `normal`. `Shift+Space` cycles in the reverse order. `--initial-display-mode` selects the mode at startup and determines the starting position in this cycle. When Urban Outline is disabled, `Inverted City` is skipped. The HUD shows the current display mode.
+* **Space**: Cycle display modes (`Shift+Space` reverses)
+* **F (hold)**: Run a 500x forward time-lapse preview while held
 * **M**: Temporarily toggle the configured Moon display. With the default 1x
   marker, this switches to a 5x procedural sphere; with another Moon option,
   it switches that option off and restores it on the next press.
@@ -322,11 +323,16 @@ The GUI supports direct keyboard, mouse, and menu-based navigation, search, over
 * **ESC**: Exit fullscreen
 * **Q**: Quit
 
+Notes on key operations:
+
+* **Arrow keys (simplified viewport-interaction mode)**: While arrow-key input continues and for about 0.7 seconds after the last input, the app shows stars up to `Vmag <= 4.0`, the Sun, Moon, planets, the celestial equator, ecliptic, horizon, terrain horizon, direction labels, the zenith marker, and the celestial pole markers; full star density, sky-color disc, clouds, night lights, DSO, asterisms, and urban outlines are temporarily hidden.
+* **Space (display modes)**: Cycles in the fixed order `normal` -> `Inverted City` -> `simplified view (no labels)` -> `simplified view (labels)` -> `Landscape view` -> `normal` (`Shift+Space` reverses). `--initial-display-mode` selects the startup mode and starting position. If Urban Outline is disabled or locked out with opacity `0`, `Inverted City` is skipped. Simplified views hide clouds, night lights, Earth guide, secondary ridges, water, and urban outlines while keeping the main terrain horizon as a thin line. Landscape view keeps terrain, water, buildings, and Earth guide while hiding labels, asterisms, celestial guide lines, altitude rings, and never-rises until the pointer moves; the bottom status line remains visible.
+* **F (hold, time-lapse preview)**: Separate from `Ctrl+F` Search Objects. While held, stars (up to `Vmag <= 6.0`, capped by `--vmag-limit`), the Sun, the Moon, and planets advance forward at 500x with fading afterimage trails (centerlines for the Sun, Moon, and planets) and moving labels, while sky color, diffuse sky, and ground lighting adapt when performance allows. Real-time layers (clouds, aircraft, satellites, forecast precipitation, tropical cyclones, meteor trails), asterisms, DSO, and hover overlays are temporarily hidden; releasing `F` immediately restores the normal view and live layers without refetching.
+
 #### Mouse Operations
 
 * **Hover on celestial objects**: Move the mouse over a named star to show its label, over a DSO to show its overlay info, and over an asterism member to brighten the matching pattern and show its label.
 * **Hover on direction labels**: Move the mouse over a direction label to show the direction-grid hover state.
-* **Display mode [Space]**: `Space` cycles in the fixed order normal display, `Inverted City`, simplified view without labels, simplified view with labels, and Landscape view. `--initial-display-mode` selects the startup mode and determines the starting position in this cycle. If Urban Outline is disabled or locked out with opacity `0`, `Inverted City` is skipped. Simplified views hide clouds, night lights, Earth guide, secondary ridges, water, and urban outlines; the main terrain horizon stays visible in a fast-mode-like thin-line form. Landscape view keeps scene layers such as the terrain horizon, water, buildings, and Earth guide, while normally hiding labels, asterisms, celestial guide lines, altitude rings, and never-rises; moving the mouse pointer brings labels and guides back into view. The bottom status line remains visible.
 * **Drag window**: Drag the window background to move the window.
 * **Resize grip**: Drag the resize grip to resize the window.
 
