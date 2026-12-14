@@ -1,5 +1,14 @@
 # zstarview Release Notes
 
+## 2.7.1
+
+- Reduce per-frame rendering overhead during the F-key time-lapse
+  preview by precomputing per-star body and trail styles once per
+  session instead of recalculating them on every frame.
+- Consolidate shared projection, star-styling, diffuse-sky sampling,
+  adaptive frame-budget, and F-key input handling between the time-lapse
+  preview and the main viewer.
+
 ## 2.7.0
 
 - Add an F-key hold time-lapse preview to the GUI viewer (separate from
