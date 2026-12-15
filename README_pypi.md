@@ -127,10 +127,3 @@ mouse controls.
   attribution rules, or service terms. See the
   [project README](https://github.com/tos-kamiya/zstarview#licenses-and-credits)
   for the full credits and third-party data notes.
-
-## Links
-
-- Homepage: https://github.com/tos-kamiya/zstarview
-- Documentation: https://github.com/tos-kamiya/zstarview#readme
-- Issues: https://github.com/tos-kamiya/zstarview/issues
-- Release notes: https://github.com/tos-kamiya/zstarview/blob/main/release-notes.md
