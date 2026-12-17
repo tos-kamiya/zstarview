@@ -19,7 +19,11 @@ from zstarview.geosatellite.cache import (
     read_raw_cache,
     write_raw_cache,
 )
-from zstarview.geosatellite.mask import build_common_mask, fill_masked_regions
+from zstarview.geosatellite.mask import (
+    build_common_mask,
+    build_palette_overlay_mask,
+    fill_masked_regions,
+)
 from zstarview.geosatellite.pipeline import (
     is_within_europe_band,
     run_geo_satellite_pipeline,
@@ -72,6 +76,58 @@ def test_build_common_mask_keeps_gray_pixels() -> None:
     assert mask.mode == "L"
     assert int(mask_arr[0, 0]) == 0
     assert int(mask_arr[5, 5]) == 255
+
+
+def test_build_palette_overlay_mask_detects_lines_and_fixed_ui() -> None:
+    # Build 4 synthetic frames with two moving sea/land/cloud palette colors,
+    # a 1px static alpha-blended coastline, a top-left logo box on white,
+    # a top border-connected white out-of-view strip, and a bottom-right dark bar.
+    height, width = 60, 80
+    sea = np.array([3, 53, 130], dtype=np.uint8)
+    land = np.array([59, 126, 3], dtype=np.uint8)
+    cloud = np.array([230, 230, 230], dtype=np.uint8)
+    line_color = np.array([82.0, 82.0, 107.0], dtype=np.float32)
+
+    frames: list[Image.Image] = []
+    for idx in range(4):
+        img = np.zeros((height, width, 3), dtype=np.uint8)
+        img[:, :40] = sea
+        img[:, 40:] = land
+        # Moving cloud stripe so interior pixels vary across frames and enter the flat palette.
+        cloud_y0 = 12 + idx * 8
+        img[cloud_y0 : cloud_y0 + 10, 8:72] = cloud
+        # Top border-connected out-of-view white strip.
+        img[:3, :] = (255, 255, 255)
+        # Top-left white box with static blue logo pixels.
+        img[:6, :10] = (255, 255, 255)
+        img[2:4, 2:7] = (20, 90, 170)
+        # Bottom-right timestamp bar with varying width and white text.
+        bar_x0 = 58 + (idx % 2) * 3
+        img[55:, bar_x0:] = (1, 1, 1)
+        img[57, bar_x0 + 2 : bar_x0 + 6] = (255, 255, 255)
+        # Static 1px alpha-blended coastline at x=40 (even when cloud crosses it).
+        img[8:52, 40] = np.rint(0.5 * img[8:52, 40].astype(np.float32) + 0.5 * line_color).astype(np.uint8)
+        frames.append(Image.fromarray(img, mode="RGB"))
+
+    mask = build_palette_overlay_mask(
+        frames,
+        min_palette_count=20,
+        off_palette_ratio=0.70,
+        timestamp_left_pad_px=4,
+    )
+    mask_arr = np.asarray(mask, dtype=np.uint8)
+    assert mask.mode == "L"
+    assert mask_arr.shape == (height, width)
+    # Coastline masked even where cloud passed over it.
+    assert np.all(mask_arr[8:52, 40] == 255)
+    # Border-connected white band, top-left logo box, and padded bottom-right bar masked.
+    assert int(mask_arr[0, 50]) == 255
+    assert int(mask_arr[3, 4]) == 255
+    assert int(mask_arr[57, 56]) == 255
+    assert int(mask_arr[57, 62]) == 255
+    # Open sea and interior land remain unmasked.
+    assert int(mask_arr[30, 15]) == 0
+    assert int(mask_arr[30, 60]) == 0
 
 
 def test_fill_masked_regions_propagates_neighbors() -> None:

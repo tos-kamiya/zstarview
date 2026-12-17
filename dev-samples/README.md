@@ -220,22 +220,28 @@ uv run -p .venv/bin/python dev-samples/geo_satellite_cloud_proxy.py input.png -o
 ## Geo-satellite gray-common mask
 
 - `geo_satellite_gray_common_mask.py`
-- Extracts pixels that stay gray-ish and not too white across multiple images.
-- This is the current line-art extraction path: it removes strong sea/land
-  color first, then intersects the remaining gray-like pixels to keep the
-  boundary-like structure that stays common across the provided frames.
-- The output is a grayscale mask that can be reused as a boundary mask or as a
-  guide for later fill/inpaint-style experiments.
-- The default thresholds keep somewhat darker gray tones while rejecting more
-  of the brightest whites.
+- Builds the static overlay mask (coastlines, borders, border-connected white
+  out-of-view band, top-left logo box, and bottom-right timestamp bar) from
+  multiple MET Norway Europe IR frames via
+  `zstarview.geosatellite.mask.build_palette_overlay_mask()`.
+- Automatically extracts the discrete sea/land/cloud IR palette from spatially
+  flat interior regions and masks pixels that fall outside that palette in at
+  least 70% of frames (`--off-palette-ratio`), so moving clouds do not break
+  the extracted lines.
+- The output is a binary grayscale PNG mask used for inpainting and voxel
+  `valid_mask` exclusion (`Europe-IR-gray-common-mask.png`).
 
 Run it with:
 
 ```bash
 uv run -p .venv/bin/python dev-samples/geo_satellite_gray_common_mask.py \
   raw-data/geosatellite/Europe-IR-20260525130000.png \
-  raw-data/geosatellite/Europe-IR-20260525174500.png \
-  raw-data/geosatellite/Europe-IR-20260525204500.png \
+  raw-data/geosatellite/Europe-IR-20260526020000.png \
+  raw-data/geosatellite/Europe-IR-20260526110000.png \
+  raw-data/geosatellite/Europe-IR-20260526201500.png \
+  raw-data/geosatellite/Europe-IR-20260527120000.png \
+  raw-data/geosatellite/Europe-IR-20260528114500.png \
+  raw-data/geosatellite/Europe-IR-20260604141500.png \
   -o raw-data/geosatellite/Europe-IR-gray-common-mask.png
 ```
 

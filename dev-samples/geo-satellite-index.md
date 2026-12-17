@@ -44,29 +44,36 @@ Example:
 uv run -p .venv/bin/python dev-samples/geo_satellite_cloud_proxy.py input.png -o output.png
 ```
 
-## Gray-common boundary mask from multiple frames
+## Static overlay mask from multiple frames
 
 - Script: `geo_satellite_gray_common_mask.py`
-- Purpose: keep pixels that are gray-ish and not too white across several
-  images, so boundary-like line art remains while sea/land colors are removed.
+- Purpose: extract static map lines (coastlines/borders) and fixed UI /
+  out-of-view regions across multiple MET Norway IR frames.
 - Input:
   - 2 or more PNG images, such as several `Europe-IR-*.png` frames
 - Output:
   - one grayscale PNG mask
 - Notes:
-  - This is the current line-art extraction path.
-  - It filters out strong sea/land color first, then intersects the remaining
-    gray-like pixels across all frames.
-  - The result can be reused as a boundary mask or as a guide for later
-    fill/inpaint experiments.
+  - Calls `zstarview.geosatellite.mask.build_palette_overlay_mask()`.
+  - Extracts the discrete sea/land/cloud IR palette from spatially flat
+    interior pixels, marks pixels falling outside that palette in at least
+    `--off-palette-ratio` (default `0.70`) of frames, and adds the
+    border-connected white out-of-view band, top-left logo box, and
+    bottom-right timestamp bar (with `--timestamp-left-pad-px` margin).
+  - Unlike the earlier per-frame gray AND heuristic, clouds passing over a
+    coastline in some frames do not punch gaps in the mask.
 
 Example:
 
 ```bash
 uv run -p .venv/bin/python dev-samples/geo_satellite_gray_common_mask.py \
   raw-data/geosatellite/Europe-IR-20260525130000.png \
-  raw-data/geosatellite/Europe-IR-20260525174500.png \
-  raw-data/geosatellite/Europe-IR-20260525204500.png \
+  raw-data/geosatellite/Europe-IR-20260526020000.png \
+  raw-data/geosatellite/Europe-IR-20260526110000.png \
+  raw-data/geosatellite/Europe-IR-20260526201500.png \
+  raw-data/geosatellite/Europe-IR-20260527120000.png \
+  raw-data/geosatellite/Europe-IR-20260528114500.png \
+  raw-data/geosatellite/Europe-IR-20260604141500.png \
   -o raw-data/geosatellite/Europe-IR-gray-common-mask.png
 ```
 
