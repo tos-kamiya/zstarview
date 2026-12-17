@@ -1,5 +1,14 @@
 # zstarview Release Notes
 
+## 2.7.2
+
+- Improve the bundled Europe Geo-satellite overlay mask
+  (`--geo-satellite true`) by extracting coastlines, borders, the
+  top-left logo, the out-of-view band, and the bottom-right timestamp
+  bar via flat-region IR palette detection, reducing map-line ghosts
+  and false cloud noise.
+- Remove duplicate links from `README_pypi.md`.
+
 ## 2.7.1
 
 - Reduce per-frame rendering overhead during the F-key time-lapse
