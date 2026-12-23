@@ -704,7 +704,7 @@ def calculate_planets(
         planet_id = PLANET_IDS[name]
         planet = planets[planet_id]
         astrometric = observer.at(t).observe(planet).apparent()
-        alt, az, _ = astrometric.altaz()
+        alt, az, distance = astrometric.altaz()
         is_visible = is_in_fov(alt.degrees, az.degrees, view_center, fov_deg=content_fov_deg)
         vmag = None
         if name not in ("sun", "moon"):
@@ -715,8 +715,11 @@ def calculate_planets(
             except Exception:
                 vmag = None
 
-        pa = lei = None
+        pa = lei = angular_radius_deg = None
         if name == "moon":
+            angular_radius_deg = math.degrees(
+                _angular_radius_rad(MOON_RADIUS_KM, float(distance.km))
+            )
             pa = calculate_moon_phase_angle(observer, t, planets)
             lei = calculate_lunar_eclipse_data(t, observer, planets)
         sei = None
@@ -734,6 +737,7 @@ def calculate_planets(
                 phase_angle=pa,
                 lunar_eclipse_info=lei,
                 solar_eclipse_info=sei,
+                angular_radius_deg=angular_radius_deg,
             )
         )
     return bodies

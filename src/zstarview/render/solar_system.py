@@ -46,6 +46,10 @@ from .text import (
     resolve_label_text_style,
 )
 
+# Used when a body carries no computed apparent size.
+_DEFAULT_MOON_ANGULAR_RADIUS_DEG = 0.25
+# Smaller moons are nearly invisible, so the 1x radius never goes below this.
+_MIN_BASE_MOON_RADIUS_PX = 2.5
 _SCENIC_PLANET_OUTLINE_RGBA = (0, 0, 0, 115)
 _SCENIC_PLANET_OUTLINE_MARGIN_PX = 1.0
 _ENLARGED_MOON_LIMB_RGBA = (255, 255, 255, 72)
@@ -388,6 +392,19 @@ def draw_moon_phase_outline(
     painter.restore()
 
 
+def _base_moon_radius_px(
+    body: PlanetBody, geometry: ScreenGeometry, edge_fov_deg: float
+) -> float:
+    """Return the 1x moon radius from its apparent size, kept visible by a floor."""
+    angular_radius_deg = body.angular_radius_deg
+    if angular_radius_deg is None:
+        angular_radius_deg = _DEFAULT_MOON_ANGULAR_RADIUS_DEG
+    return max(
+        (float(angular_radius_deg) / float(edge_fov_deg)) * geometry.radius,
+        _MIN_BASE_MOON_RADIUS_PX,
+    )
+
+
 def _draw_moon_planet(
     painter: QPainter,
     pos: QPointF,
@@ -413,7 +430,9 @@ def _draw_moon_planet(
         viewer_data.view_center,
         edge_fov_deg=float(viewer_data.edge_fov_deg),
     )
-    base_moon_radius_px = max((0.25 / float(viewer_data.edge_fov_deg)) * geometry.radius, 2.5)
+    base_moon_radius_px = _base_moon_radius_px(
+        body, geometry, float(viewer_data.edge_fov_deg)
+    )
     moon_radius_px = base_moon_radius_px * moon_zoom * marker_scale
     use_outline = moon_style == "marker"
     if moon_zoom > 1 and draw_cross:
@@ -622,7 +641,9 @@ def draw_solar_system_bodies(
         )
         marker_visible = True
         if body.name == "moon":
-            base_moon_radius_px = max((0.25 / float(edge_fov_deg)) * geometry.radius, 2.5)
+            base_moon_radius_px = _base_moon_radius_px(
+                body, geometry, float(edge_fov_deg)
+            )
             marker_visible = _marker_intersects_viewport(
                 painter,
                 pos,
@@ -789,9 +810,8 @@ def draw_hovered_moon_overlay(
             observer_latitude_deg=float(viewer_data.lat_deg),
             edge_fov_deg=float(viewer_data.edge_fov_deg),
         )
-        base_moon_radius_px = max(
-            (0.25 / float(viewer_data.edge_fov_deg)) * geometry.radius,
-            2.5,
+        base_moon_radius_px = _base_moon_radius_px(
+            moon_body, geometry, float(viewer_data.edge_fov_deg)
         )
         draw_gauge_cross(
             painter,

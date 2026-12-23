@@ -59,6 +59,7 @@ class PlanetBody:
     phase_angle: float | None = None  # moon only
     lunar_eclipse_info: LunarEclipseInfo | None = None  # moon only
     solar_eclipse_info: SolarEclipseInfo | None = None  # sun only
+    angular_radius_deg: float | None = None  # moon only, seen by the observer
 
     @property
     def alt_deg(self) -> AltDeg:
