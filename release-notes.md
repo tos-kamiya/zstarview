@@ -1,5 +1,20 @@
 # zstarview Release Notes
 
+## 2.7.3
+
+- Make clouds more transparent by lowering the default
+  `--cloud-opacity` from `0.20` to `0.15`. Stars behind clouds are also
+  dimmed less. Use `--cloud-opacity 0.20` to restore the previous look.
+- Draw the Moon larger or smaller according to its distance from the
+  observer. The change shows on large windows or narrow fields of view;
+  small windows keep the minimum size so the Moon stays visible.
+- Show the place, API URL, data type, query area, and error when
+  `zstarview-export-image` stops because inland water data cannot be
+  fetched from OpenStreetMap.
+- Shorten log lines in the terminal and the startup log window by
+  omitting the leading `zstarview.` from logger names. The log file
+  keeps the full names.
+
 ## 2.7.2
 
 - Improve the bundled Europe Geo-satellite overlay mask
