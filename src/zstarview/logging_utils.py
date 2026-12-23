@@ -1,3 +1,4 @@
+import copy
 import logging
 import os
 import sys
@@ -6,6 +7,23 @@ from pathlib import Path
 from .paths import LOG_PATH
 
 logger = logging.getLogger(__name__)
+
+LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+_PACKAGE_LOGGER_PREFIX = "zstarview."
+
+
+class DisplayLogFormatter(logging.Formatter):
+    """Format on-screen log lines without the package prefix in logger names."""
+
+    def __init__(self) -> None:
+        super().__init__(LOG_FORMAT)
+
+    def format(self, record: logging.LogRecord) -> str:
+        if record.name.startswith(_PACKAGE_LOGGER_PREFIX):
+            # Other handlers share the record, so change a copy only.
+            record = copy.copy(record)
+            record.name = record.name.removeprefix(_PACKAGE_LOGGER_PREFIX)
+        return super().format(record)
 
 
 def _resolve_log_level() -> int:
@@ -28,11 +46,9 @@ def _should_disable_file_logging() -> bool:
 def setup_root_logger() -> logging.Logger:
     """Configure and return the root logger for the application."""
     log_level = _resolve_log_level()
-    logging.basicConfig(
-        level=log_level,
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        stream=sys.stderr,
-    )
+    console_handler = logging.StreamHandler(sys.stderr)
+    console_handler.setFormatter(DisplayLogFormatter())
+    logging.basicConfig(level=log_level, handlers=[console_handler])
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level)
 
@@ -50,9 +66,8 @@ def setup_root_logger() -> logging.Logger:
         return root_logger
 
     file_handler.setLevel(log_level)
-    file_handler.setFormatter(
-        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    )
+    # The log file keeps full logger names for searching and diagnosis.
+    file_handler.setFormatter(logging.Formatter(LOG_FORMAT))
     root_logger.addHandler(file_handler)
 
     logger.info("Logging to file: %s", log_path)

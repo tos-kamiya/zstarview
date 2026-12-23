@@ -4,6 +4,8 @@ import logging
 import threading
 from collections.abc import Callable
 
+from .logging_utils import DisplayLogFormatter
+
 
 class BufferedStartupLogHandler(logging.Handler):
     """Buffer startup log lines until a UI consumer is attached."""
@@ -13,7 +15,7 @@ class BufferedStartupLogHandler(logging.Handler):
         self._lock = threading.Lock()
         self._consumer: Callable[[str, int], None] | None = None
         self._pending: list[tuple[str, int]] = []
-        self.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+        self.setFormatter(DisplayLogFormatter())
 
     def set_consumer(self, consumer: Callable[[str, int], None] | None) -> None:
         pending: list[tuple[str, int]] = []
