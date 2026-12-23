@@ -21,7 +21,7 @@ CLOUD_NIGHT_OPACITY_MULTIPLIER = 1.5
 # Clouds drawn in front of stars darken the stars and planets behind them by
 # the cloud alpha times ``--cloud-opacity`` times this multiplier, day and
 # night alike and independently of the cloud brightness.  With the default
-# opacity 0.20 the strength is 0.30, so stars behind thick cloud keep 70%.
+# opacity 0.15 the strength is 0.225, so stars behind thick cloud keep 77.5%.
 CLOUD_STAR_DIMMING_MULTIPLIER = 1.5
 
 # Voxel cloud images use a 513x513 source surface (256px radius).
