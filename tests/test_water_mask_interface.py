@@ -438,3 +438,28 @@ def test_load_water_surface_interface_lonlat_points_combines_near_and_far_roots(
     assert seen[3][1] == mod.DEFAULT_WATER_TILES_ROOT_500M
     assert seen[4][0] == 20.0
     assert seen[4][1] == mod.DEFAULT_WATER_TILES_ROOT_500M
+
+
+def test_ray_sampling_lists_tiles_once_per_band(monkeypatch, tmp_path) -> None:
+    from zstarview import water_mask_interface as mod
+
+    (tmp_path / "tile_y1_x6.1").touch()
+    calls: list[object] = []
+    original = mod._tile_paths
+
+    def _counting_tile_paths(tile_root):
+        calls.append(tile_root)
+        return original(tile_root)
+
+    monkeypatch.setattr(mod, "_tile_paths", _counting_tile_paths)
+    points, _stats = mod._sample_water_surface_interface_ray_points_for_root_with_stats(
+        center_lat_deg=30.0,
+        center_lon_deg=110.0,
+        observer_height_m=10.0,
+        radius_km=1.0,
+        tile_root=tmp_path,
+        azimuth_step_deg=45.0,
+    )
+
+    assert points
+    assert calls == [tmp_path]

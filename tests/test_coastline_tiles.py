@@ -8,6 +8,7 @@ from zstarview.coastline_tiles import (
     PREVIEW_ROOT_ENV,
     _clip_line_to_radius,
     _line_coordinates,
+    _nearby_line_runs,
     _tile_roots,
     load_coastline_overlay_polylines,
 )
@@ -170,3 +171,24 @@ def test_dot_radius_remains_separate_from_boundary_radius() -> None:
     assert DEFAULT_WATER_RADIUS_KM == 2.0
     assert DEFAULT_WATER_BOUNDARY_RADIUS_KM == 10.0
     assert resolve_water_scan_radius_km(1_000.0) > DEFAULT_WATER_BOUNDARY_RADIUS_KM
+
+
+def test_nearby_line_runs_keeps_only_segments_near_the_bbox() -> None:
+    line = ((-1.0, 0.0), (-0.8, 0.0), (-0.6, 0.0), (-0.2, 0.0), (0.2, 0.0), (0.6, 0.0), (0.8, 0.0))
+
+    # The middle segment crosses the bbox although both ends are outside it.
+    assert _nearby_line_runs(line, (-0.1, -0.1, 0.1, 0.1)) == [((-0.2, 0.0), (0.2, 0.0))]
+    assert _nearby_line_runs(line, (-0.1, 1.0, 0.1, 1.2)) == []
+
+
+def test_nearby_line_runs_splits_separate_visits_and_keeps_long_segments() -> None:
+    line = ((0.0, 0.0), (0.3, 0.0), (0.3, 0.3), (0.0, 0.3), (0.0, 0.05))
+    assert _nearby_line_runs(line, (-0.1, -0.1, 0.1, 0.1)) == [
+        ((0.0, 0.0), (0.3, 0.0)),
+        ((0.0, 0.3), (0.0, 0.05)),
+    ]
+    long_line = ((-1.0, 0.0), (1.0, 0.3), (1.1, 0.3))
+    assert _nearby_line_runs(long_line, (-0.1, -0.2, 0.1, -0.1)) == []
+    assert _nearby_line_runs(long_line, (0.9, 0.0, 0.95, 0.1)) == [
+        ((-1.0, 0.0), (1.0, 0.3))
+    ]

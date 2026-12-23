@@ -14,6 +14,7 @@ import os
 from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
 from pyproj.enums import TransformDirection
 
 from .astro import is_in_fov
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 GRID_COLS = 32
 GRID_ROWS = 16
 PREVIEW_RADIUS_KM = 10.0
+# Lines are preselected in lon/lat before projection.  The margin and the span
+# limit keep every segment that could reach the clipping circle.
+_PRESELECT_RADIUS_SCALE = 1.2
+_PRESELECT_MAX_SEGMENT_SPAN_DEG = 0.5
 PREVIEW_ROOT_ENV = "ZSTARVIEW_COASTLINE_TILE_DIR"
 
 
@@ -104,6 +109,29 @@ def _normalize_line(values: object) -> tuple[tuple[float, float], ...]:
         if isinstance(value, (list, tuple)) and len(value) >= 2:
             result.append((float(value[0]), float(value[1])))
     return tuple(result)
+
+
+def _nearby_line_runs(
+    line: tuple[tuple[float, float], ...],
+    bbox: tuple[float, float, float, float],
+) -> list[tuple[tuple[float, float], ...]]:
+    """Return consecutive parts of ``line`` whose segments may enter ``bbox``."""
+    lons = [point[0] for point in line]
+    lats = [point[1] for point in line]
+    if not _bbox_overlaps((min(lons), min(lats), max(lons), max(lats)), bbox):
+        return []
+    lon = np.asarray(lons)
+    lat = np.asarray(lats)
+    west, east = np.minimum(lon[:-1], lon[1:]), np.maximum(lon[:-1], lon[1:])
+    south, north = np.minimum(lat[:-1], lat[1:]), np.maximum(lat[:-1], lat[1:])
+    keep = (west <= bbox[2]) & (east >= bbox[0]) & (south <= bbox[3]) & (north >= bbox[1])
+    # A long straight segment bends in the other coordinate system.
+    keep |= np.maximum(east - west, north - south) > _PRESELECT_MAX_SEGMENT_SPAN_DEG
+    edges = np.flatnonzero(np.diff(np.concatenate(([False], keep, [False]))))
+    return [
+        line[int(start) : int(stop) + 1]
+        for start, stop in zip(edges[::2], edges[1::2])
+    ]
 
 
 def _clip_line_to_radius(
@@ -224,6 +252,9 @@ def load_coastline_overlay_polylines(
 ) -> tuple[WaterOverlayPolyline, ...]:
     """Load nearby experimental vector tiles and project their linework."""
     request_bbox = _bbox_from_point(observer_lat_deg, observer_lon_deg, max_distance_km)
+    preselect_bbox = _bbox_from_point(
+        observer_lat_deg, observer_lon_deg, max_distance_km * _PRESELECT_RADIUS_SCALE
+    )
     transformer = make_local_transformer(observer_lat_deg, observer_lon_deg)
     radius_m = max_distance_km * 1000.0
     result: list[WaterOverlayPolyline] = []
@@ -245,8 +276,14 @@ def load_coastline_overlay_polylines(
                         for line_index, line in enumerate(_line_coordinates(feature.get("geometry"))):
                             if len(line) < 2:
                                 continue
-                            line_xy = project_ring_xy(line, transformer)
-                            for fragment_index, fragment in enumerate(_clip_line_to_radius(line_xy, radius_m)):
+                            fragments = (
+                                fragment
+                                for run in _nearby_line_runs(line, preselect_bbox)
+                                for fragment in _clip_line_to_radius(
+                                    project_ring_xy(run, transformer), radius_m
+                                )
+                            )
+                            for fragment_index, fragment in enumerate(fragments):
                                 if len(fragment) < 2:
                                     continue
                                 xs = [point[0] for point in fragment]

@@ -145,6 +145,16 @@ def _tile_key_from_path(tile_path: Path | str) -> tuple[int, int] | None:
     return row, col
 
 
+def _tile_paths_by_key(
+    tile_root: Path | _ZipWaterMaskRoot,
+) -> dict[tuple[int, int], Path | str]:
+    return {
+        key: path
+        for path in _tile_paths(tile_root)
+        if (key := _tile_key_from_path(path)) is not None
+    }
+
+
 def _tile_marker_value(tile_path: Path | str) -> bool | None:
     suffix = Path(tile_path).suffix
     if suffix == ".1":
@@ -296,6 +306,7 @@ def _sample_water_mask_for_lonlat_points_with_stats(
     *,
     tile_root: Path | _ZipWaterMaskRoot | None = None,
     dataset_cache: dict[object, object] | None = None,
+    tile_paths: dict[tuple[int, int], Path | str] | None = None,
 ) -> tuple[list[bool], int]:
     tile_root = DEFAULT_WATER_TILES_ROOT if tile_root is None else tile_root
     if not lonlat_points:
@@ -311,11 +322,8 @@ def _sample_water_mask_for_lonlat_points_with_stats(
         tile_key = _tile_key_for_lonlat(lon_deg, lat_deg, tile_root=tile_root)
         points_by_tile.setdefault(tile_key, []).append((point_index, float(lon_deg), float(lat_deg)))
 
-    tile_paths = {
-        key: path
-        for path in _tile_paths(tile_root)
-        if (key := _tile_key_from_path(path)) is not None
-    }
+    if tile_paths is None:
+        tile_paths = _tile_paths_by_key(tile_root)
     water_flags = [False] * len(lonlat_points)
     opened_tile_count = 0
     local_dataset_cache: dict[object, object] | None = None
@@ -617,6 +625,8 @@ def _sample_water_surface_interface_ray_points_for_root_with_stats(
     raw_point_count = 0
     visible_point_count = 0
     dataset_cache: dict[object, object] = {}
+    # List the tiles once; doing it for every ray dominates the scan time.
+    tile_paths = _tile_paths_by_key(tile_root)
 
     try:
         for row_index, azimuth_deg in enumerate(ray_scan.azimuths_deg):
@@ -638,6 +648,7 @@ def _sample_water_surface_interface_ray_points_for_root_with_stats(
                 row_lonlat_points,
                 tile_root=tile_root,
                 dataset_cache=dataset_cache,
+                tile_paths=tile_paths,
             )
             loaded_tile_count += int(opened_tile_count)
             water_meta: list[tuple[int, float, float, float, float]] = []
