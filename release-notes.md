@@ -1,5 +1,14 @@
 # zstarview Release Notes
 
+## 2.7.4
+
+- Prepare the water surface layer faster by listing water mask tiles once
+  per distance band and skipping distant coastlines before projection.
+  The displayed water lines are unchanged.
+- Prepare building outlines and nearby walls faster while other layers are
+  loading, by converting building coordinates in batches. The displayed
+  outlines are unchanged.
+
 ## 2.7.3
 
 - Make clouds more transparent by lowering the default
