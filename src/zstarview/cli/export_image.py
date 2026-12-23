@@ -734,6 +734,7 @@ def _run_export(args: Any) -> None:
             deadline=water_deadline,
             layer_failures=layer_failures,
             allow_partial_data=allow_partial_data,
+            place=getattr(args, "place", None) or getattr(args, "city", None),
         )
         if water_state is not None:
             water_value = water_state.get("value")

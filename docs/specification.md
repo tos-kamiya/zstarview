@@ -1479,6 +1479,10 @@ zstarview-export-replay -p "Matsue Station" --list-cache-ranges --json
   その外側の下地は alpha 0.8 の黒とし、描画レイヤーの alpha も保持する。
 - `--layer-timeout-seconds` で各レイヤーの待ち時間上限を指定してよい。既定値は `180` 秒である。
 - `--allow-partial-data` により部分データ保存を許可してよい。
+- 内陸水域ポリゴン（OpenStreetMap）の取得に失敗し、キャッシュでも補えない場合は、指定した地点名、
+  API の URL、データ種別、問い合わせ範囲（南、西、北、東）、エラー内容を表示し、画像を出力せずに
+  非0で終了する。URL のクエリ文字列と認証情報は表示しない。`--allow-partial-data` を指定した場合は、
+  この停止メッセージを出さずに水面を省いて画像を保存する。
 - 観測地点が雲描画用衛星の対応範囲外の場合は、警告を出して雲を省き、画像を保存する。
 - 正の `-P` / `--precipitation-opacity` は、共通設定に現在versionのOpen-Meteo Free API利用条件への
   同意が保存されている場合だけ受け付ける。未同意なら通信・描画・出力作成前に非0で終了し、

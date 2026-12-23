@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import threading
@@ -52,6 +53,27 @@ POLYGON_WATER_KEYS = {
 }
 COASTLINE_WATER_TAG = {"natural": "coastline"}
 RIVER_LIKE_WATER_TAG_VALUES = {"river", "stream", "canal", "drain"}
+
+
+class OverpassFetchError(RuntimeError):
+    """An Overpass request failed; keeps what was requested for diagnostics.
+
+    ``str(exc)`` is a compact reason. ``detail`` is the underlying error text
+    and ``bbox`` is the requested ``(west, south, east, north)`` area.
+    """
+
+    def __init__(
+        self,
+        reason: str,
+        *,
+        endpoint: str,
+        bbox: tuple[float, float, float, float],
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(reason)
+        self.endpoint = endpoint
+        self.bbox = bbox
+        self.detail = detail or reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,25 +467,34 @@ def fetch_overpass_json(
         },
         method="POST",
     )
+
+    def failure(reason: str, detail: str | None = None) -> OverpassFetchError:
+        return OverpassFetchError(reason, endpoint=endpoint, bbox=bbox, detail=detail)
+
     try:
         with urllib.request.urlopen(request, timeout=float(timeout_s)) as response:
             _raise_if_abort_requested(abort_event)
             payload = response.read()
             _raise_if_abort_requested(abort_event)
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"HTTP {exc.code}") from exc
+        raise failure(f"HTTP {exc.code}", f"HTTP {exc.code} {exc.reason}") from exc
     except urllib.error.URLError as exc:
         reason = str(exc.reason).strip().casefold()
         if "timed out" in reason:
-            raise RuntimeError("timeout") from exc
-        raise RuntimeError("network error") from exc
+            raise failure("timeout", str(exc.reason)) from exc
+        raise failure("network error", str(exc.reason)) from exc
+    except TimeoutError as exc:
+        # Timeouts while reading the response are not wrapped in URLError.
+        raise failure("timeout", str(exc)) from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise failure("network error", str(exc)) from exc
 
     try:
         loaded = json.loads(payload.decode("utf-8"))
     except Exception as exc:
-        raise RuntimeError("invalid JSON") from exc
+        raise failure("invalid JSON") from exc
     if not isinstance(loaded, dict):
-        raise RuntimeError("invalid payload")
+        raise failure("invalid payload")
     return loaded
 
 
@@ -491,7 +522,7 @@ def fetch_water_overlay_footprints(
     )
     elements = payload.get("elements")
     if not isinstance(elements, list):
-        raise RuntimeError("invalid payload")
+        raise OverpassFetchError("invalid payload", endpoint=endpoint, bbox=bbox)
     footprints = extract_water_polygons(elements, bbox=bbox, abort_event=abort_event)
     return tuple(
         footprint

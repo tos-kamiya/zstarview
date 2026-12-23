@@ -846,6 +846,31 @@ def test_fetch_overpass_json_reports_timeout_as_compact_error(monkeypatch) -> No
         water_overlay.fetch_overpass_json(bbox=(0.0, 0.0, 1.0, 1.0))
 
 
+def test_fetch_overpass_json_read_timeout_keeps_request_details(monkeypatch) -> None:
+    from zstarview import water_overlay
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(
+        water_overlay.urllib.request, "urlopen", lambda *_a, **_k: _Response()
+    )
+
+    with pytest.raises(water_overlay.OverpassFetchError, match=r"^timeout$") as info:
+        water_overlay.fetch_overpass_json(bbox=(7.0, 46.0, 8.0, 47.0))
+
+    assert info.value.endpoint == water_overlay.DEFAULT_WATER_OVERPASS_ENDPOINT
+    assert info.value.bbox == (7.0, 46.0, 8.0, 47.0)
+    assert info.value.detail == "The read operation timed out"
+
+
 def test_fetch_overpass_json_can_be_cancelled(monkeypatch) -> None:
     from zstarview import water_overlay
 

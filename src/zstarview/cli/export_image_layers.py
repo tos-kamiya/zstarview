@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
+import urllib.parse
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,6 +89,7 @@ from ..water_overlay import (
     DEFAULT_WATER_OVERPASS_ENDPOINT,
     DEFAULT_WATER_RADIUS_KM,
     DEFAULT_WATER_USER_AGENT,
+    OverpassFetchError,
     WaterOverlayPoint,
     WaterPolygonFootprint,
     build_water_overlay_polylines,
@@ -118,6 +121,40 @@ def _abort_export_without_partial_data() -> None:
         "terrain, urban, water, aircraft, or satellite data cannot be downloaded."
     )
     raise SystemExit(1)
+
+
+def _public_url(url: str) -> str:
+    """Return ``url`` without credentials, query string, or fragment."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
+    host_part = parts.netloc.rpartition("@")[2]
+    return urllib.parse.urlunsplit((parts.scheme, host_part, parts.path, "", ""))
+
+
+def _public_error_text(text: str) -> str:
+    """Return a one-line ASCII error text with URLs reduced to public parts."""
+    text = re.sub(r"https?://[^\s<>\"']+", lambda m: _public_url(m.group()), text)
+    return " ".join(text.split()).encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _format_overpass_failure(error: OverpassFetchError, *, place: str | None) -> str:
+    """Describe the failed inland-water request that stopped the export."""
+    west, south, east, north = error.bbox
+    lines = ["Could not fetch data required for image export."]
+    if place:
+        lines.append(f"  Place: {' '.join(place.split())}")
+    lines += [
+        f"  API URL: {_public_url(error.endpoint)}",
+        "  Data type: Inland water polygons (OpenStreetMap)",
+        "  Query area (S, W, N, E): "
+        f"{south:.8f}, {west:.8f}, {north:.8f}, {east:.8f}",
+        f"  Error: {_public_error_text(error.detail)}",
+        "Image export stopped.",
+    ]
+    return "\n".join(lines)
+
 
 def _start_background_task(
     *,
@@ -280,6 +317,7 @@ def _await_background_task_result(
     cancel_event: threading.Event | None = None,
     layer_failures: list[str],
     allow_partial_data: bool,
+    place: str | None = None,
 ) -> dict[str, object] | None:
     remaining_timeout = _remaining_timeout_seconds(deadline)
     done.wait(timeout=remaining_timeout)
@@ -298,6 +336,9 @@ def _await_background_task_result(
         # Offline mode without cached data: the layer is skipped, not failed.
         logger.info("Export layer skipped offline: %s (%s)", label, layer_error)
         return None
+    if isinstance(layer_error, OverpassFetchError) and not allow_partial_data:
+        logger.error("%s", _format_overpass_failure(layer_error, place=place))
+        raise SystemExit(1)
     if isinstance(layer_error, Exception):
         logger.warning("Export layer unavailable: %s (%s)", label, layer_error)
         layer_failures.append(label)
