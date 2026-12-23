@@ -9,6 +9,7 @@ import json
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,7 @@ from zstarview.data.urban_outline_common import (
     bbox_min_distance_m,
     iter_true_runs,
     make_local_transformer,
-    project_ring_xy,
+    project_rings_xy,
     sample_ring_points_xy,
 )
 from zstarview.location_resolver import (
@@ -219,8 +220,14 @@ def compute_urban_outlines(
     candidate_order = 0
     candidate_capacity = max(0, int(max_candidates))
 
+    all_projected_rings = iter(
+        project_rings_xy(
+            [ring for building in buildings for ring in building.rings_lonlat],
+            transformer,
+        )
+    )
     for building_index, building in enumerate(buildings):
-        projected_rings = tuple(project_ring_xy(ring, transformer) for ring in building.rings_lonlat)
+        projected_rings = tuple(islice(all_projected_rings, len(building.rings_lonlat)))
         if not projected_rings:
             continue
         if any(ring_contains_origin_xy(ring_xy) for ring_xy in projected_rings if ring_xy.size > 0):
@@ -388,11 +395,10 @@ def _emit_lod2_roof_surface_outlines(
         building_distance_m
     )
     projected_surfaces = []
-    for surface in roof_surfaces:
-        if len(surface) < 4:
-            continue
-        ring_lonlat = tuple((lon, lat) for lon, lat, _elevation in surface)
-        ring_xy = project_ring_xy(ring_lonlat, transformer)
+    usable_surfaces = [surface for surface in roof_surfaces if len(surface) >= 4]
+    for surface, ring_xy in zip(
+        usable_surfaces, _project_surfaces_xy(usable_surfaces, transformer)
+    ):
         elevations = np.asarray(
             [elevation for _lon, _lat, elevation in surface], dtype=np.float64
         )
@@ -570,6 +576,15 @@ def _roof_surface_elevation_tolerance(distance_m: float) -> float:
     return distance_m / 1000.0 - 1.0
 
 
+def _project_surfaces_xy(
+    surfaces: Sequence[tuple[tuple[float, float, float], ...]], transformer
+) -> list[np.ndarray]:
+    return project_rings_xy(
+        [[(lon, lat) for lon, lat, _elevation in surface] for surface in surfaces],
+        transformer,
+    )
+
+
 def _select_outer_roof_surfaces(
     surfaces: Sequence[tuple[tuple[float, float, float], ...]],
     *,
@@ -584,13 +599,11 @@ def _select_outer_roof_surfaces(
     the plan-view containment test.
     """
     projected: list[tuple[int, np.ndarray, float, float]] = []
-    for index, surface in enumerate(surfaces):
-        if len(surface) < 4:
-            continue
-        ring_xy = project_ring_xy(
-            tuple((lon, lat) for lon, lat, _elevation in surface),
-            transformer,
-        )
+    usable = [
+        (index, surface) for index, surface in enumerate(surfaces) if len(surface) >= 4
+    ]
+    rings_xy = _project_surfaces_xy([surface for _index, surface in usable], transformer)
+    for (index, surface), ring_xy in zip(usable, rings_xy):
         area_m2 = abs(_ring_area_xy(ring_xy))
         if area_m2 <= 1e-6:
             continue

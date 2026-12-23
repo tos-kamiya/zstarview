@@ -17,6 +17,7 @@ from .data.urban_outline_common import (
     BuildingFootprint,
     make_local_transformer,
     project_ring_xy,
+    project_rings_xy,
 )
 from .data.urban_outline_from_buildings import (
     UrbanOutlinePolyline as ObserverOutline,
@@ -246,10 +247,13 @@ def _building_wall_prisms(
 
     if building.geometry_lod >= 2 and building.roof_surfaces_lonlat:
         prisms = []
-        for prism in roof_floor_prisms(
+        floor_prisms = roof_floor_prisms(
             building.roof_surfaces_lonlat, building.ground_elevation_m
-        ):
-            ring_xy = project_ring_xy(prism.ring_lonlat, transformer)
+        )
+        prism_rings_xy = project_rings_xy(
+            [prism.ring_lonlat for prism in floor_prisms], transformer
+        )
+        for prism, ring_xy in zip(floor_prisms, prism_rings_xy):
             if ring_contains_origin_xy(ring_xy):
                 continue
             prisms.append(([ring_xy], prism.bottom_m, prism.top_m))

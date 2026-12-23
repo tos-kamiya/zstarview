@@ -45,6 +45,24 @@ def project_ring_xy(
     return np.column_stack((np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)))
 
 
+def project_rings_xy(
+    rings_lonlat: Sequence[Sequence[tuple[float, float]]],
+    transformer: Transformer,
+) -> list[np.ndarray]:
+    """Project many rings with one transform call.
+
+    Each pyproj call releases the GIL, so calling it per ring makes the caller
+    wait for other busy threads thousands of times.
+    """
+    if not rings_lonlat:
+        return []
+    points_xy = project_ring_xy(
+        [point for ring in rings_lonlat for point in ring], transformer
+    )
+    ends = np.cumsum([len(ring) for ring in rings_lonlat])
+    return np.split(points_xy, ends[:-1])
+
+
 def bbox_min_distance_m(points_xy: np.ndarray) -> float:
     min_x = float(np.min(points_xy[:, 0]))
     max_x = float(np.max(points_xy[:, 0]))
