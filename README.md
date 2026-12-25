@@ -22,7 +22,7 @@ right now or at any other moment.
     <img alt="Python 3.11-3.14" src="https://img.shields.io/badge/Python-3.11--3.14-3776AB?logo=python&logoColor=white" />
   </a>
 </p>
-<p align="center"><sub>🎉 We reached 70K downloads on December 6, 2026!</sub></p>
+<p align="center"><sub>🎄 As of Christmas Day, December 25, 2026, we’ve reached 75K downloads! Thank you for using zstarview!</sub></p>
 
 <p align="center">
   <img src="docs/images/screenshot1.png" alt="All-sky view from Matsue Station, Japan, looking north near the horizon, with stars, planets, clouds, buildings, and the far side of the Earth below the ground" width="600" />
