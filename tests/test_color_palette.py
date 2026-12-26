@@ -25,10 +25,10 @@ def test_overlay_colors_follow_the_palette_swatches() -> None:
     assert PALETTE_TERRAIN_HORIZON_RGB == (216, 206, 192)
     assert TERRAIN_HORIZON_LINE_COLOR == PALETTE_TERRAIN_HORIZON_RGB
     assert CELESTIAL_EQUATOR_COLOR == PALETTE_NEVER_RISES_RGB
-    assert PALETTE_HORIZON_AND_LABEL_RGB == (206, 240, 122)
+    assert PALETTE_HORIZON_AND_LABEL_RGB == (194, 220, 148)
     assert HORIZON_LINE_COLOR == PALETTE_HORIZON_AND_LABEL_RGB
-    assert PALETTE_AIRCRAFT_AND_SATELLITE_RGB == (255, 105, 180)
-    assert PALETTE_AIRCRAFT_LABEL_RGB == (255, 120, 190)
+    assert PALETTE_AIRCRAFT_AND_SATELLITE_RGB == (232, 132, 178)
+    assert PALETTE_AIRCRAFT_LABEL_RGB == (238, 148, 188)
     assert AIRCRAFT_OVERLAY_LINE_COLOR_RGB == PALETTE_AIRCRAFT_AND_SATELLITE_RGB
     assert SATELLITE_OVERLAY_MARKER_COLOR_RGB == PALETTE_AIRCRAFT_AND_SATELLITE_RGB
     assert PALETTE_ASTERISM_RGB == (122, 226, 240)
@@ -55,6 +55,6 @@ def test_default_guide_style_uses_full_reference_lines() -> None:
     guide_style = THEME_STYLES_BY_PRESET["night"].guide_style
 
     assert guide_style.simple_reference_lines is False
-    assert guide_style.reference_rgb == (206, 240, 122)
+    assert guide_style.reference_rgb == (194, 220, 148)
     assert guide_style.equator_rgb == (192, 192, 192)
-    assert guide_style.ecliptic_rgb == (236, 173, 2)
+    assert guide_style.ecliptic_rgb == (224, 178, 72)
