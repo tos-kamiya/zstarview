@@ -1,5 +1,14 @@
 # zstarview Release Notes
 
+## 2.7.7
+
+- Restore aircraft and satellite markers to rose pink `(255, 105, 180)`
+  (labels `(255, 120, 190)`) so they stay clearly visible against
+  daytime and twilight skies, and align the surrounding guide palette
+  around it: restore the horizon and compass labels to `(206, 240, 122)`
+  to match the other guide layers and refine the ecliptic to a clear
+  champagne gold `(240, 197, 98)`.
+
 ## 2.7.6
 
 - Differentiate cardinal (`N/E/S/W`) and intercardinal (`NE/SE/SW/NW`)
