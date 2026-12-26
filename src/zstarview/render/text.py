@@ -1,13 +1,40 @@
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRect, QRectF
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+)
 
 from ..paths import OverlayLayerStyle, ThemeStyle
 
 # Shared white-blend amount for object labels that should stay recognizable but quieter.
 LABEL_COLOR_WHITE_BLEND_AMOUNT = 0.67
+
+_STATUS_SEPARATOR_BAR = "\u23ae"
+_STATUS_ICON_KEY_BY_TOKEN: dict[str, str] = {
+    "\u25b3": "terrain",        # △
+    "W": "water",
+    "R": "road",
+    "\U0001f093": "urban",      # 🂓
+    "\u2601": "cloud",          # ☁
+    "\u2602": "precipitation",  # ☂
+    "TC": "cyclone",
+    "\U0001f6f0": "satellite",  # 🛰
+    "\u2708": "aircraft",       # ✈
+    "M": "meteor",
+}
+_STATUS_ACTIVE_TOKENS = ("downloading", "loading", "projecting", "updating")
+_STATUS_WARN_TOKENS = ("failed", "unavailable", "error", "timed out", "not cached")
+_STATUS_ACTIVE_RGB = (166, 214, 242)
+_STATUS_WARN_RGB = (236, 170, 124)
 
 
 @dataclass(frozen=True, slots=True)
@@ -489,6 +516,205 @@ def _draw_label_candidates(
     painter.restore()
 
 
+@dataclass(frozen=True, slots=True)
+class _ParsedStatusSegment:
+    icon_key: str | None
+    text: str
+    state: str  # "normal" | "hidden" | "active" | "warn"
+
+
+def _classify_status_segment_state(text: str) -> str:
+    lowered = text.strip().casefold()
+    if lowered == "---":
+        return "hidden"
+    if any(token in lowered for token in _STATUS_WARN_TOKENS) or " ? " in f" {lowered} ":
+        return "warn"
+    if any(token in lowered for token in _STATUS_ACTIVE_TOKENS):
+        return "active"
+    return "normal"
+
+
+def _parse_status_line_segments(line: str) -> list[_ParsedStatusSegment] | None:
+    """Parse a pipe-delimited status line into structured segments."""
+    if _STATUS_SEPARATOR_BAR not in line:
+        return None
+    raw_parts = [part.strip() for part in line.split(_STATUS_SEPARATOR_BAR) if part.strip()]
+    if not raw_parts:
+        return []
+    segments: list[_ParsedStatusSegment] = []
+    for part in raw_parts:
+        pieces = part.split(None, 1)
+        token = pieces[0]
+        rest = pieces[1].strip() if len(pieces) > 1 else ""
+        icon_key = _STATUS_ICON_KEY_BY_TOKEN.get(token)
+        if icon_key is not None:
+            segments.append(
+                _ParsedStatusSegment(
+                    icon_key=icon_key,
+                    text=rest,
+                    state=_classify_status_segment_state(rest),
+                )
+            )
+        else:
+            segments.append(
+                _ParsedStatusSegment(
+                    icon_key=None,
+                    text=part,
+                    state=_classify_status_segment_state(part),
+                )
+            )
+    return segments
+
+
+def _draw_status_vector_icon(
+    painter: QPainter,
+    icon_key: str,
+    box: QRectF,
+    color: QColor,
+    outline_color: QColor,
+) -> None:
+    """Draw a minimal monochrome instrument icon inside ``box``."""
+    x = box.left()
+    y = box.top()
+    w = box.width()
+    h = box.height()
+    cx = box.center().x()
+    cy = box.center().y()
+
+    def _pt(u: float, v: float) -> QPointF:
+        return QPointF(x + w * u, y + h * v)
+
+    def _stroke(pen: QPen) -> None:
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        if icon_key == "terrain":
+            poly = QPolygonF([_pt(0.06, 0.84), _pt(0.38, 0.22), _pt(0.60, 0.58), _pt(0.75, 0.38), _pt(0.96, 0.84)])
+            painter.drawPolyline(poly)
+        elif icon_key == "water":
+            for v0 in (0.38, 0.72):
+                path = QPainterPath(_pt(0.05, v0))
+                path.cubicTo(_pt(0.28, v0 - 0.18), _pt(0.42, v0 + 0.18), _pt(0.55, v0))
+                path.cubicTo(_pt(0.72, v0 - 0.18), _pt(0.84, v0 + 0.18), _pt(0.95, v0))
+                painter.drawPath(path)
+        elif icon_key == "road":
+            painter.drawLine(_pt(0.32, 0.14), _pt(0.10, 0.88))
+            painter.drawLine(_pt(0.68, 0.14), _pt(0.90, 0.88))
+            painter.drawLine(_pt(0.50, 0.20), _pt(0.50, 0.42))
+            painter.drawLine(_pt(0.50, 0.60), _pt(0.50, 0.84))
+        elif icon_key == "urban":
+            painter.drawPolyline(
+                QPolygonF(
+                    [
+                        _pt(0.08, 0.88),
+                        _pt(0.08, 0.46),
+                        _pt(0.34, 0.46),
+                        _pt(0.34, 0.88),
+                    ]
+                )
+            )
+            painter.drawPolyline(
+                QPolygonF(
+                    [
+                        _pt(0.34, 0.46),
+                        _pt(0.34, 0.16),
+                        _pt(0.68, 0.16),
+                        _pt(0.68, 0.88),
+                    ]
+                )
+            )
+            painter.drawPolyline(
+                QPolygonF(
+                    [
+                        _pt(0.68, 0.54),
+                        _pt(0.92, 0.54),
+                        _pt(0.92, 0.88),
+                    ]
+                )
+            )
+        elif icon_key == "cloud":
+            path = QPainterPath(_pt(0.24, 0.78))
+            path.lineTo(_pt(0.78, 0.78))
+            path.cubicTo(_pt(0.96, 0.78), _pt(0.96, 0.46), _pt(0.76, 0.46))
+            path.cubicTo(_pt(0.74, 0.22), _pt(0.42, 0.18), _pt(0.34, 0.40))
+            path.cubicTo(_pt(0.10, 0.40), _pt(0.06, 0.78), _pt(0.24, 0.78))
+            painter.drawPath(path)
+        elif icon_key == "precipitation":
+            painter.drawLine(_pt(0.28, 0.18), _pt(0.16, 0.56))
+            painter.drawLine(_pt(0.56, 0.26), _pt(0.44, 0.72))
+            painter.drawLine(_pt(0.84, 0.18), _pt(0.72, 0.62))
+        elif icon_key == "cyclone":
+            r = min(w, h) * 0.22
+            painter.drawEllipse(QPointF(cx, cy), r, r)
+            arc1 = QPainterPath(QPointF(cx - r * 0.8, cy - r * 0.6))
+            arc1.quadTo(_pt(0.35, 0.08), _pt(0.82, 0.22))
+            arc2 = QPainterPath(QPointF(cx + r * 0.8, cy + r * 0.6))
+            arc2.quadTo(_pt(0.65, 0.92), _pt(0.18, 0.78))
+            painter.drawPath(arc1)
+            painter.drawPath(arc2)
+        elif icon_key == "satellite":
+            painter.drawRect(QRectF(x + w * 0.38, y + h * 0.36, w * 0.24, h * 0.28))
+            painter.drawLine(_pt(0.06, 0.28), _pt(0.38, 0.46))
+            painter.drawLine(_pt(0.62, 0.54), _pt(0.94, 0.72))
+            painter.drawLine(_pt(0.14, 0.16), _pt(0.02, 0.38))
+            painter.drawLine(_pt(0.98, 0.62), _pt(0.86, 0.84))
+        elif icon_key == "aircraft":
+            painter.drawLine(_pt(0.14, 0.84), _pt(0.86, 0.16))
+            painter.drawLine(_pt(0.28, 0.38), _pt(0.72, 0.52))
+            painter.drawLine(_pt(0.14, 0.66), _pt(0.36, 0.86))
+        elif icon_key == "meteor":
+            painter.drawLine(_pt(0.14, 0.20), _pt(0.82, 0.78))
+            painter.drawLine(_pt(0.72, 0.78), _pt(0.92, 0.78))
+            painter.drawLine(_pt(0.82, 0.68), _pt(0.82, 0.88))
+
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    halo_pen = QPen(outline_color, 2.3)
+    halo_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    halo_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    _stroke(halo_pen)
+
+    fg_pen = QPen(color, 1.05)
+    fg_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    fg_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    _stroke(fg_pen)
+    painter.restore()
+
+
+def _status_segment_colors(
+    base_color: QColor,
+    base_outline: QColor,
+    state: str,
+) -> tuple[QColor, QColor, QColor]:
+    """Return (icon_color, text_color, outline_color) for a status segment."""
+    outline = QColor(base_outline)
+    if outline.alpha() < 145:
+        outline.setAlpha(145)
+
+    if state == "hidden":
+        text_color = QColor(base_color)
+        text_color.setAlpha(int(round(base_color.alpha() * 0.44)))
+        icon_color = QColor(base_color)
+        icon_color.setAlpha(int(round(base_color.alpha() * 0.40)))
+        outline.setAlpha(int(round(outline.alpha() * 0.55)))
+        return icon_color, text_color, outline
+
+    if state == "active":
+        text_color = QColor(*_STATUS_ACTIVE_RGB, min(255, int(round(base_color.alpha() * 0.96))))
+        icon_color = QColor(*_STATUS_ACTIVE_RGB, min(255, int(round(base_color.alpha() * 0.92))))
+        return icon_color, text_color, outline
+
+    if state == "warn":
+        text_color = QColor(*_STATUS_WARN_RGB, min(255, int(round(base_color.alpha() * 0.96))))
+        icon_color = QColor(*_STATUS_WARN_RGB, min(255, int(round(base_color.alpha() * 0.92))))
+        return icon_color, text_color, outline
+
+    text_color = QColor(base_color)
+    text_color.setAlpha(int(round(base_color.alpha() * 0.88)))
+    icon_color = QColor(base_color)
+    icon_color.setAlpha(int(round(base_color.alpha() * 0.78)))
+    return icon_color, text_color, outline
+
+
 def _draw_status_line_text(
     painter: QPainter,
     message: str,
@@ -501,28 +727,103 @@ def _draw_status_line_text(
     if not message:
         return
     text_color, outline_color = get_text_style(theme, status_line=True)
-    style = ResolvedTextStyle(
+    outline_width = max(2.2, get_text_outline_width(theme, status_line=True))
+    fallback_style = ResolvedTextStyle(
         font=status_line_font,
         text_color=text_color,
         outline_color=outline_color,
-        outline_width=get_text_outline_width(theme, status_line=True),
+        outline_width=outline_width,
     )
 
     painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setFont(status_line_font)
     fm = painter.fontMetrics()
     margin = fm.lineSpacing()
     baseline_y = viewport_rect.bottom() - margin // 4
-    x = margin
+    x_start = float(margin)
     lines = status_line_text_lines(message)
-    for index, line in enumerate(reversed(lines)):
-        draw_outlined_text(
-            painter,
-            line,
-            QPointF(x, baseline_y - index * margin),
-            status_line_font,
-            style=style,
+
+    # Soft bottom wash behind status lines to preserve legibility without a box.
+    if isinstance(painter, QPainter) and lines:
+        wash_height = float(len(lines) * margin + margin * 1.4)
+        wash_top = max(float(viewport_rect.top()), float(viewport_rect.bottom()) - wash_height)
+        wash_rect = QRectF(
+            float(viewport_rect.left()),
+            wash_top,
+            float(viewport_rect.width()),
+            float(viewport_rect.bottom()) - wash_top + 1.0,
         )
+        grad = QLinearGradient(QPointF(0.0, wash_rect.top()), QPointF(0.0, wash_rect.bottom()))
+        wash_alpha = 92 if theme.window_background.flat_background else 118
+        grad.setColorAt(0.0, QColor(4, 6, 10, 0))
+        grad.setColorAt(0.45, QColor(4, 6, 10, int(round(wash_alpha * 0.55))))
+        grad.setColorAt(1.0, QColor(4, 6, 10, wash_alpha))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(grad)
+        painter.drawRect(wash_rect)
+
+    icon_size = max(7.5, min(11.0, float(fm.ascent()) * 0.92))
+    icon_gap = 4.0
+    sep_pad = 6.5
+    dot_color = QColor(text_color)
+    dot_color.setAlpha(int(round(text_color.alpha() * 0.34)))
+
+    for index, line in enumerate(reversed(lines)):
+        row_baseline_y = float(baseline_y - index * margin)
+        parsed = _parse_status_line_segments(line)
+        if parsed is None:
+            draw_outlined_text(
+                painter,
+                line,
+                QPointF(x_start, row_baseline_y),
+                status_line_font,
+                style=fallback_style,
+            )
+            continue
+
+        cursor_x = x_start
+        icon_top = row_baseline_y - float(fm.ascent()) + (float(fm.ascent()) - icon_size) * 0.55
+        dot_center_y = row_baseline_y - float(fm.ascent()) * 0.36
+        for seg_idx, segment in enumerate(parsed):
+            if seg_idx > 0:
+                cursor_x += sep_pad
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(dot_color)
+                painter.drawEllipse(QPointF(cursor_x, dot_center_y), 1.15, 1.15)
+                cursor_x += sep_pad
+
+            icon_color, seg_text_color, seg_outline = _status_segment_colors(
+                text_color,
+                outline_color,
+                segment.state,
+            )
+            if segment.icon_key is not None:
+                icon_box = QRectF(cursor_x, icon_top, icon_size, icon_size)
+                _draw_status_vector_icon(
+                    painter,
+                    segment.icon_key,
+                    icon_box,
+                    icon_color,
+                    seg_outline,
+                )
+                cursor_x += icon_size + (icon_gap if segment.text else 0.0)
+
+            if segment.text:
+                seg_style = ResolvedTextStyle(
+                    font=status_line_font,
+                    text_color=seg_text_color,
+                    outline_color=seg_outline,
+                    outline_width=outline_width,
+                )
+                draw_outlined_text(
+                    painter,
+                    segment.text,
+                    QPointF(cursor_x, row_baseline_y),
+                    status_line_font,
+                    style=seg_style,
+                )
+                cursor_x += float(fm.horizontalAdvance(segment.text))
     painter.restore()
 
 
