@@ -2,15 +2,22 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import astropy.time
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
 
 from ..astro import altaz_to_normalized_xy
 from ..meteors.types import MeteorTrail
 from ..types import ScreenGeometry, ViewerData
 from .geometry import normalized_to_screen_xy
+from .text import (
+    ResolvedTextStyle,
+    _rect_overlap_count,
+    _text_bounds_at_baseline,
+    draw_outlined_text,
+)
 
 METEOR_CORE_COLOR = (255, 255, 255)
 METEOR_FULL_OPACITY_AGE = timedelta(hours=24)
@@ -68,16 +75,39 @@ def meteor_rank_opacity(index: int, count: int, max_display_trails: int) -> floa
     return 1.0 + (oldest_opacity - 1.0) * position
 
 
-def draw_meteor_trails(painter: QPainter, geometry: ScreenGeometry, *,
-                       viewer_data: ViewerData, trails: tuple[MeteorTrail, ...] | None,
-                       time_obj: astropy.time.Time | None,
-                       opacity: float = 1.0,
-                       max_display_trails: int = 100,
-                       core_color: tuple[int, int, int] = METEOR_CORE_COLOR,
-                       label_color: tuple[int, int, int] | None = None) -> None:
+def _resolve_meteor_label_font(
+    painter: QPainter,
+    text_font: QFont | None,
+) -> QFont:
+    if text_font is not None:
+        font = QFont(text_font)
+    else:
+        painter_font = getattr(painter, "font", None)
+        font = QFont(painter_font()) if callable(painter_font) else QFont("Sans Serif")
+    font.setPixelSize(METEOR_AGE_LABEL_PIXEL_SIZE)
+    font.setWeight(QFont.Weight.Normal)
+    return font
+
+
+def draw_meteor_trails(
+    painter: QPainter,
+    geometry: ScreenGeometry,
+    *,
+    viewer_data: ViewerData,
+    trails: tuple[MeteorTrail, ...] | None,
+    time_obj: astropy.time.Time | None,
+    opacity: float = 1.0,
+    max_display_trails: int = 100,
+    core_color: tuple[int, int, int] = METEOR_CORE_COLOR,
+    label_color: tuple[int, int, int] | None = None,
+    text_font: QFont | None = None,
+    label_candidates: list[dict[str, Any]] | None = None,
+) -> None:
     if not trails or time_obj is None or opacity <= 0.0:
         return
     display_time_utc = time_obj.to_datetime(timezone=timezone.utc)
+    label_font = _resolve_meteor_label_font(painter, text_font)
+    local_reservations: list[QRectF] = []
     painter.save()
     try:
         for index, trail in enumerate(trails):
@@ -94,8 +124,12 @@ def draw_meteor_trails(painter: QPainter, geometry: ScreenGeometry, *,
                 (trail.begin_alt_deg, trail.begin_az_deg),
                 (trail.end_alt_deg, trail.end_az_deg),
             ):
-                nx, ny = altaz_to_normalized_xy(float(alt), float(az), viewer_data.view_center,
-                                                edge_fov_deg=viewer_data.edge_fov_deg)
+                nx, ny = altaz_to_normalized_xy(
+                    float(alt),
+                    float(az),
+                    viewer_data.view_center,
+                    edge_fov_deg=viewer_data.edge_fov_deg,
+                )
                 x, y = normalized_to_screen_xy(nx, ny, geometry)
                 points.append(QPointF(float(x), float(y)))
             _draw_meteor_trail_shape(
@@ -108,13 +142,38 @@ def draw_meteor_trails(painter: QPainter, geometry: ScreenGeometry, *,
                 end_half_width=0.8,
             )
             label_qcolor = QColor(*(label_color or core_color), int(round(255 * alpha)))
-            label_font = QFont("Sans Serif")
-            label_font.setPixelSize(METEOR_AGE_LABEL_PIXEL_SIZE)
-            painter.setFont(label_font)
-            label_position = QPointF(points[0].x() + 3.0, points[0].y() - 3.0)
+            outline_qcolor = QColor(4, 6, 10, int(round(125 * alpha)))
+            label_style = ResolvedTextStyle(
+                font=label_font,
+                text_color=label_qcolor,
+                outline_color=outline_qcolor,
+                outline_width=1.6,
+            )
+            label_position = QPointF(points[0].x() + 4.0, points[0].y() - 3.0)
             label_text = meteor_age_label(trail.beginning_utc, display_time_utc)
-            painter.setPen(label_qcolor)
-            painter.drawText(label_position, label_text)
+            if label_candidates is not None:
+                label_candidates.append(
+                    {
+                        "text": label_text,
+                        "pos": label_position,
+                        "style": label_style,
+                        "priority": 80 + index,
+                        "hide_on_overlap": True,
+                        "allow_shift": False,
+                    }
+                )
+            else:
+                rect = _text_bounds_at_baseline(label_text, label_font, label_position)
+                if _rect_overlap_count(rect, local_reservations, pad_px=3.0) > 0:
+                    continue
+                draw_outlined_text(
+                    painter,
+                    label_text,
+                    label_position,
+                    label_font,
+                    style=label_style,
+                )
+                local_reservations.append(rect)
     finally:
         painter.restore()
 

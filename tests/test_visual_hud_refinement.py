@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
+import astropy.time
 from PySide6.QtCore import QRect, QRectF
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from zstarview.gui import window_actions as window_actions_module
 from zstarview.gui import window_widgets as window_widgets_module
+from zstarview.meteors.types import MeteorTrail
 from zstarview.paths import THEME_STYLES_BY_PRESET
 from zstarview.render import background as render_background
 from zstarview.render import guides as render_guides
+from zstarview.render import meteors as render_meteors
 from zstarview.render import overlay_info as render_overlay_info
 from zstarview.render import text as render_text
 from zstarview.render import time_of_day_marker as render_time_of_day_marker
@@ -247,3 +252,79 @@ def test_direction_labels_distinguish_cardinal_and_intercardinal_styles(monkeypa
     inter_pt, inter_alpha, _ = captured["SW"]
     assert cardinal_pt > inter_pt
     assert cardinal_alpha > inter_alpha
+
+
+def test_meteor_trails_route_labels_through_candidates_and_avoid_overlap(
+    monkeypatch,
+) -> None:
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+    trails = (
+        MeteorTrail(
+            trajectory_id="m1",
+            beginning_utc=now - timedelta(hours=2),
+            begin_alt_deg=30.0,
+            begin_az_deg=180.0,
+            end_alt_deg=24.0,
+            end_az_deg=176.0,
+            peak_abs_magnitude=-1.0,
+            shower_code="GEM",
+            closest_surface_distance_km=80.0,
+        ),
+        MeteorTrail(
+            trajectory_id="m2",
+            beginning_utc=now - timedelta(hours=5),
+            begin_alt_deg=30.1,
+            begin_az_deg=180.1,
+            end_alt_deg=24.1,
+            end_az_deg=176.1,
+            peak_abs_magnitude=-1.0,
+            shower_code="GEM",
+            closest_surface_distance_km=90.0,
+        ),
+    )
+    app_font = QFont("Noto Sans", 11)
+    candidates: list[dict[str, object]] = []
+    img = QImage(400, 400, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    painter = QPainter(img)
+    try:
+        render_meteors.draw_meteor_trails(
+            painter,
+            ScreenGeometry(center=(200, 200), radius=160),
+            viewer_data=ViewerData(
+                location=(35.0, 139.0),
+                timezone_name="Asia/Tokyo",
+                city_name="Tokyo",
+                view_center=(20.0, 180.0),
+                edge_fov_deg=90.0,
+                content_fov_deg=115.0,
+            ),
+            trails=trails,
+            time_obj=astropy.time.Time(now),
+            opacity=0.8,
+            text_font=app_font,
+            label_candidates=candidates,
+        )
+    finally:
+        painter.end()
+
+    assert len(candidates) == 2
+    assert candidates[0]["text"] == "-2h"
+    assert candidates[0]["hide_on_overlap"] is True
+    assert candidates[0]["allow_shift"] is False
+    assert candidates[0]["style"].font.family() == app_font.family()
+
+    drawn: list[str] = []
+    monkeypatch.setattr(
+        render_text,
+        "draw_outlined_text",
+        lambda _p, text, *_a, **_kw: drawn.append(text),
+    )
+    painter2 = QPainter(img)
+    try:
+        render_text._draw_label_candidates(painter2, candidates, app_font)
+    finally:
+        painter2.end()
+
+    # The overlapping older label (-5h) is cleanly suppressed.
+    assert drawn == ["-2h"]

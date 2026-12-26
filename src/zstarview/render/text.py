@@ -256,6 +256,16 @@ def _order_label_candidate_group(
     if len(group) <= 1:
         return list(group)
 
+    if any(not bool(items[index].get("allow_shift", True)) for index in group):
+        return sorted(
+            group,
+            key=lambda index: (
+                int(items[index]["priority"]),
+                int(items[index]["order_index"]),
+                index,
+            ),
+        )
+
     if len(group) == 2:
         return sorted(
             group,
@@ -452,17 +462,20 @@ def _draw_label_candidates(
                 outline_color=outline_color,
                 outline_width=float(cand.get("outline_width", 3.0)),
             )
-        base_pos, base_rect = _label_candidate_layout(text, text_font, anchor, viewport)
+        cand_font = style.font
+        base_pos, base_rect = _label_candidate_layout(text, cand_font, anchor, viewport)
         items.append(
             {
                 "cand": cand,
                 "text": text,
                 "anchor": anchor,
                 "style": style,
+                "font": cand_font,
                 "base_pos": base_pos,
                 "base_rect": base_rect,
                 "priority": int(cand.get("priority", 999)),
                 "hide_on_overlap": bool(cand.get("hide_on_overlap", False)),
+                "allow_shift": bool(cand.get("allow_shift", True)),
                 "order_index": order_index,
             }
         )
@@ -478,13 +491,15 @@ def _draw_label_candidates(
         text = item["text"]
         anchor = item["anchor"]
         style = item["style"]
+        cand_font = item["font"]
         hide_on_overlap = bool(item["hide_on_overlap"])
+        candidate_offsets = offsets if bool(item["allow_shift"]) else ((0.0, 0.0),)
         placed = False
         best_nonfree: tuple[int, float, QPointF, QRectF] | None = None
-        for dx, dy in offsets:
+        for dx, dy in candidate_offsets:
             pos = QPointF(anchor.x() + dx, anchor.y() + dy)
-            pos = _clamp_baseline_pos_to_viewport(text, text_font, pos, viewport)
-            rect = _text_bounds_at_baseline(text, text_font, pos)
+            pos = _clamp_baseline_pos_to_viewport(text, cand_font, pos, viewport)
+            rect = _text_bounds_at_baseline(text, cand_font, pos)
             overlap_count = _rect_overlap_count(rect, reservations)
             if overlap_count > 0:
                 if not hide_on_overlap:

@@ -372,6 +372,8 @@ def render_dynamic_overlay_layers_into_painter(
             opacity=meteor_opacity,
             max_display_trails=int(style.meteor_max_candidates),
             core_color=render_meteors.METEOR_CORE_COLOR,
+            text_font=style.text_font,
+            label_candidates=local_label_candidates,
         )
     if draw_labels:
         painter.save()
