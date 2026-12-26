@@ -1,5 +1,22 @@
 # zstarview Release Notes
 
+## 2.7.5
+
+- Refine the observation HUD with typographic hierarchy (emphasized
+  location title and slightly quieter metadata lines) and a soft,
+  edge-less dark vignette behind the text for readability over twilight
+  skies and city lights.
+- Render the bottom status bar with uniform monochrome vector icons,
+  dot separators, and calm state-aware coloring for active updates,
+  hidden layers, and failures.
+- Unify the frameless corner chrome and sky-disc edge: reshape the
+  time-of-day marker into a curved corner-arc indicator with a fine rim,
+  add a subtle hairline bezel around the sky disc, and align the menu
+  button and dual-line resize grip styling.
+- Style the display-mode indicator as a dark-glass capsule pill, and
+  apply a dark instrument theme to the popup menus and standard window
+  menu bar with color-coded check badges for layers.
+
 ## 2.7.4
 
 - Prepare the water surface layer faster by listing water mask tiles once
