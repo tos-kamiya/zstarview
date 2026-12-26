@@ -49,6 +49,11 @@ GRID_FINE_AZIMUTHS = tuple(
 )
 GRID_PARALLEL_AZ_SAMPLES = 145
 AXIS_MARKER_HALF_SIZE_PX = 7
+ZENITH_RETICLE_INNER_PX = 3.0
+ZENITH_RETICLE_OUTER_PX = 8.0
+POLE_RING_RADIUS_PX = 3.6
+POLE_TICK_INNER_PX = 4.4
+POLE_TICK_OUTER_PX = 7.0
 
 
 def _is_major_grid_step(value: float) -> bool:
@@ -71,7 +76,7 @@ def _content_fov_deg_from_viewer(viewer_data: ViewerData) -> float:
     return float(viewer_data.content_fov_deg)
 
 
-def _draw_cross_marker_at_altaz(
+def _draw_zenith_reticle_at_altaz(
     painter: QPainter,
     geometry: ScreenGeometry,
     projection: ViewProjection,
@@ -89,10 +94,68 @@ def _draw_cross_marker_at_altaz(
         edge_fov_deg=float(projection.edge_fov_deg),
     )
     x, y = normalized_to_screen_xy(nx, ny, geometry)
-    s = AXIS_MARKER_HALF_SIZE_PX
-    painter.setPen(QPen(QColor(*color), 1))
-    painter.drawLine(QPointF(x - s, y - s), QPointF(x + s, y + s))
-    painter.drawLine(QPointF(x - s, y + s), QPointF(x + s, y - s))
+    inner = ZENITH_RETICLE_INNER_PX
+    outer = ZENITH_RETICLE_OUTER_PX
+    pen = QPen(QColor(*color), 1.15)
+    is_real_painter = isinstance(painter, QPainter)
+    if is_real_painter:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if hasattr(pen, "setCosmetic"):
+            pen.setCosmetic(True)
+        if hasattr(pen, "setCapStyle"):
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.drawLine(QPointF(x - outer, y), QPointF(x - inner, y))
+    painter.drawLine(QPointF(x + inner, y), QPointF(x + outer, y))
+    painter.drawLine(QPointF(x, y - outer), QPointF(x, y - inner))
+    painter.drawLine(QPointF(x, y + inner), QPointF(x, y + outer))
+    if is_real_painter:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(*color, 210))
+        painter.drawEllipse(QPointF(x, y), 1.0, 1.0)
+        painter.restore()
+
+
+def _draw_pole_reticle_at_altaz(
+    painter: QPainter,
+    geometry: ScreenGeometry,
+    projection: ViewProjection,
+    *,
+    alt_deg: float,
+    az_deg: float,
+    color: tuple[int, int, int],
+) -> None:
+    if not is_in_fov(alt_deg, az_deg, projection.view_center, fov_deg=float(projection.content_fov_deg)):
+        return
+    nx, ny = altaz_to_normalized_xy(
+        alt_deg,
+        az_deg,
+        projection.view_center,
+        edge_fov_deg=float(projection.edge_fov_deg),
+    )
+    x, y = normalized_to_screen_xy(nx, ny, geometry)
+    diag = math.sqrt(0.5)
+    r_in = POLE_TICK_INNER_PX * diag
+    r_out = POLE_TICK_OUTER_PX * diag
+    pen = QPen(QColor(*color), 1.0)
+    is_real_painter = isinstance(painter, QPainter)
+    if is_real_painter:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if hasattr(pen, "setCosmetic"):
+            pen.setCosmetic(True)
+        if hasattr(pen, "setCapStyle"):
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(pen)
+    painter.drawLine(QPointF(x - r_out, y - r_out), QPointF(x - r_in, y - r_in))
+    painter.drawLine(QPointF(x + r_in, y - r_in), QPointF(x + r_out, y - r_out))
+    painter.drawLine(QPointF(x - r_out, y + r_out), QPointF(x - r_in, y + r_in))
+    painter.drawLine(QPointF(x + r_in, y + r_in), QPointF(x + r_out, y + r_out))
+    if is_real_painter:
+        painter.drawEllipse(QPointF(x, y), POLE_RING_RADIUS_PX, POLE_RING_RADIUS_PX)
+        painter.restore()
 
 
 def resolve_direction_marker_hover(
@@ -526,7 +589,7 @@ def draw_zenith_marker(
     view_center = projection.view_center
     az_ref = view_center[1]
     for alt in (90.0, -90.0):
-        _draw_cross_marker_at_altaz(
+        _draw_zenith_reticle_at_altaz(
             painter,
             geometry,
             projection,
@@ -547,7 +610,7 @@ def draw_celestial_pole_markers(
     *,
     theme: ThemeStyle | None = None,
 ) -> None:
-    """Draw X markers at the north and south celestial poles."""
+    """Draw distinct ring-and-tick markers at the north and south celestial poles."""
     guide_style = theme.guide_style if theme is not None else None
     lat_deg = float(viewer_data.lat_deg)
     projection = ViewProjection(
@@ -560,7 +623,7 @@ def draw_celestial_pole_markers(
         (-lat_deg, 180.0),
     )
     for alt_deg, az_deg in pole_specs:
-        _draw_cross_marker_at_altaz(
+        _draw_pole_reticle_at_altaz(
             painter,
             geometry,
             projection,

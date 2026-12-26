@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import astropy.time
-from PySide6.QtCore import QRect, QRectF
+from PySide6.QtCore import QPointF, QRect, QRectF
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
@@ -328,3 +328,68 @@ def test_meteor_trails_route_labels_through_candidates_and_avoid_overlap(
 
     # The overlapping older label (-5h) is cleanly suppressed.
     assert drawn == ["-2h"]
+
+
+def test_zenith_and_celestial_pole_reticles_have_distinct_geometry() -> None:
+    geom = ScreenGeometry(center=(50, 50), radius=40)
+    zenith_viewer = ViewerData(
+        location=(35.0, 139.0),
+        timezone_name="Asia/Tokyo",
+        city_name="Tokyo",
+        view_center=(90.0, 0.0),
+        edge_fov_deg=90.0,
+        content_fov_deg=115.0,
+    )
+    pole_viewer = ViewerData(
+        location=(35.0, 139.0),
+        timezone_name="Asia/Tokyo",
+        city_name="Tokyo",
+        view_center=(35.0, 0.0),
+        edge_fov_deg=90.0,
+        content_fov_deg=115.0,
+    )
+
+    zenith_img = QImage(100, 100, QImage.Format.Format_ARGB32_Premultiplied)
+    zenith_img.fill(0)
+    zp = QPainter(zenith_img)
+    try:
+        render_guides.draw_zenith_marker(
+            zp, geom, zenith_viewer, theme=THEME_STYLES_BY_PRESET["night"]
+        )
+    finally:
+        zp.end()
+
+    pole_img = QImage(100, 100, QImage.Format.Format_ARGB32_Premultiplied)
+    pole_img.fill(0)
+    pp = QPainter(pole_img)
+    try:
+        render_guides.draw_celestial_pole_markers(
+            pp, geom, pole_viewer, theme=THEME_STYLES_BY_PRESET["night"]
+        )
+    finally:
+        pp.end()
+
+    # Zenith draws orthogonal ticks (e.g. (56, 50)) and leaves diagonals empty.
+    assert zenith_img.pixelColor(56, 50).alpha() > 0
+    assert zenith_img.pixelColor(54, 54).alpha() == 0
+    # Pole draws ring (radius ~3.6) and diagonal ticks (e.g. (54, 54)), leaving (56, 50) empty.
+    assert pole_img.pixelColor(54, 54).alpha() > 0
+    assert pole_img.pixelColor(56, 50).alpha() == 0
+
+
+def test_hover_reticle_and_altitude_ring_hairline() -> None:
+    assert render_background.ALT_RING_PEN_WIDTH == 1.0
+    img = QImage(60, 60, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    painter = QPainter(img)
+    try:
+        render_overlay_info._draw_hover_reticle(
+            painter, QPointF(30.0, 30.0), QColor(200, 210, 225)
+        )
+    finally:
+        painter.end()
+
+    # Corner arc hits diagonal (~38, 38) and outward cardinal tick hits (43, 30).
+    assert img.pixelColor(38, 38).alpha() > 0
+    assert img.pixelColor(43, 30).alpha() > 0
+    assert img.pixelColor(30, 30).alpha() == 0

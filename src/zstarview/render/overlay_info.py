@@ -173,6 +173,50 @@ def _draw_hud_vignette_backing(
     painter.restore()
 
 
+def _draw_hover_reticle(
+    painter: QPainter,
+    pos: QPointF,
+    color: QColor,
+) -> None:
+    """Draw a delicate broken-arc telescope reticle around a hovered object."""
+    if not isinstance(painter, QPainter):
+        painter.setPen(QPen(color, 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(pos, 10, 10)
+        return
+
+    radius = 11.5
+    tick_outer = 14.0
+    arc_rect = QRectF(pos.x() - radius, pos.y() - radius, radius * 2.0, radius * 2.0)
+    reticle_color = blend_color_toward_white(color, amount=0.35)
+    reticle_color.setAlpha(235)
+    tick_color = QColor(reticle_color)
+    tick_color.setAlpha(175)
+
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    arc_pen = QPen(reticle_color, 1.25)
+    arc_pen.setCosmetic(True)
+    arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(arc_pen)
+    span_deg = 52.0
+    for center_deg in (45.0, 135.0, 225.0, 315.0):
+        start_deg = center_deg - span_deg * 0.5
+        painter.drawArc(arc_rect, int(round(start_deg * 16.0)), int(round(span_deg * 16.0)))
+
+    tick_pen = QPen(tick_color, 1.0)
+    tick_pen.setCosmetic(True)
+    tick_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(tick_pen)
+    painter.drawLine(QPointF(pos.x() - tick_outer, pos.y()), QPointF(pos.x() - radius, pos.y()))
+    painter.drawLine(QPointF(pos.x() + radius, pos.y()), QPointF(pos.x() + tick_outer, pos.y()))
+    painter.drawLine(QPointF(pos.x(), pos.y() - tick_outer), QPointF(pos.x(), pos.y() - radius))
+    painter.drawLine(QPointF(pos.x(), pos.y() + radius), QPointF(pos.x(), pos.y() + tick_outer))
+    painter.restore()
+
+
 def draw_overlay_info(
     painter: QPainter,
     geometry: ScreenGeometry,
@@ -346,9 +390,7 @@ def draw_overlay_info(
 
     if draw_hover_info and highlighted_object:
         obj, pos = highlighted_object
-        painter.setPen(QPen(text_color, 2))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(pos, 10, 10)
+        _draw_hover_reticle(painter, pos, text_color)
 
         if not isinstance(obj, PlanetBody):
             name = (
