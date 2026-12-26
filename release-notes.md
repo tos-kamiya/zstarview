@@ -1,5 +1,20 @@
 # zstarview Release Notes
 
+## 2.7.6
+
+- Differentiate cardinal (`N/E/S/W`) and intercardinal (`NE/SE/SW/NW`)
+  compass labels by size, weight, and opacity, center each label cleanly
+  below its horizon tick mark, and add a subtle dark halo for legibility.
+- Render meteor trail age labels in the bundled application font and
+  route them through label collision avoidance so dense meteor clusters
+  remain legible without overlapping tags.
+- Give the zenith/nadir markers (open orthogonal reticle), celestial
+  pole markers (ring with diagonal ticks), and object hover highlights
+  (broken-arc reticle) distinct, unified instrument shapes, and thin the
+  30°/60° altitude rings to 1px hairlines.
+- Gently rebalance the saturation of the horizon, ecliptic, and
+  aircraft/satellite accent colors while preserving their hue roles.
+
 ## 2.7.5
 
 - Refine the observation HUD with typographic hierarchy (emphasized
