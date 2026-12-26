@@ -21,7 +21,6 @@ from .text import (
     ResolvedTextStyle,
     _clamp_baseline_pos_to_viewport,
     draw_outlined_text,
-    resolve_label_text_style,
 )
 
 REFERENCE_LINE_OUTER_WIDTH = 1.1
@@ -571,6 +570,32 @@ def draw_celestial_pole_markers(
         )
 
 
+_CARDINAL_DIRECTIONS = frozenset({"N", "E", "S", "W"})
+_DIRECTION_INTERCARDINAL_FONT_SCALE = 0.85
+_DIRECTION_CARDINAL_ALPHA = 245
+_DIRECTION_INTERCARDINAL_ALPHA = 185
+_DIRECTION_LABEL_HALO_RGBA = (4, 6, 10, 132)
+_DIRECTION_LABEL_HALO_WIDTH = 1.8
+
+
+def _scaled_direction_font(
+    base_font: QFont,
+    *,
+    is_cardinal: bool,
+) -> QFont:
+    font = QFont(base_font)
+    font.setWeight(QFont.Weight.DemiBold if is_cardinal else QFont.Weight.Medium)
+    if not is_cardinal:
+        point_size = font.pointSizeF()
+        if point_size > 0.0:
+            font.setPointSizeF(max(7.0, point_size * _DIRECTION_INTERCARDINAL_FONT_SCALE))
+        else:
+            pixel_size = font.pixelSize()
+            if pixel_size > 0:
+                font.setPixelSize(max(9, int(round(pixel_size * _DIRECTION_INTERCARDINAL_FONT_SCALE))))
+    return font
+
+
 def draw_direction_labels(
     painter: QPainter,
     geometry: ScreenGeometry,
@@ -592,34 +617,40 @@ def draw_direction_labels(
     view_center = viewer_data.view_center
     edge_fov_deg = float(viewer_data.edge_fov_deg)
     content_fov_deg = float(viewer_data.content_fov_deg)
-    direction_label_font = QFont(text_font)
-    direction_label_font.setWeight(QFont.Weight.DemiBold)
-    label_style = resolve_label_text_style(theme, direction_label_font)
-    label_style = ResolvedTextStyle(
-        font=label_style.font,
-        text_color=QColor(
-            *(theme.guide_style.label_rgb or theme.guide_style.horizon_rgb)
-        ),
-        outline_color=QColor(0, 0, 0, 0),
-        outline_width=0.0,
+    cardinal_font = _scaled_direction_font(text_font, is_cardinal=True)
+    intercardinal_font = _scaled_direction_font(text_font, is_cardinal=False)
+    label_rgb = theme.guide_style.label_rgb or theme.guide_style.horizon_rgb
+    halo_color = QColor(*_DIRECTION_LABEL_HALO_RGBA)
+
+    marker_rgb = theme.guide_style.horizon_rgb
+    cardinal_tick_pen = QPen(QColor(*marker_rgb, 235), theme.guide_style.marker_width)
+    cardinal_tick_pen.setCosmetic(True)
+    cardinal_tick_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    intercardinal_tick_pen = QPen(
+        QColor(*marker_rgb, 175),
+        max(1.0, float(theme.guide_style.marker_width) * 0.8),
     )
-    marker_color = QColor(*theme.guide_style.horizon_rgb)
-    marker_pen = QPen(marker_color, theme.guide_style.marker_width)
-    marker_pen.setCosmetic(True)
-    marker_half_len_px = 6.0
-    marker_hit_radius_px = 4.0
+    intercardinal_tick_pen.setCosmetic(True)
+    intercardinal_tick_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+
     tangent_probe_deg = 0.6
-    label_outward_offset_px = 4.0
+    label_gap_px = 3.5
     hide_near_mouse_px = 28.0
     mouse_x = float(mouse_pos.x()) if mouse_pos is not None else None
     mouse_y = float(mouse_pos.y()) if mouse_pos is not None else None
-    painter.setFont(direction_label_font)
-    fm = QFontMetrics(direction_label_font)
+    fm_cardinal = QFontMetrics(cardinal_font)
+    fm_intercardinal = QFontMetrics(intercardinal_font)
     marker_alt = 0.0
     label_alt = -2.0
     for label, az in DIRECTIONS.items():
         if not is_in_fov(marker_alt, az, view_center, fov_deg=content_fov_deg):
             continue
+        is_cardinal = label in _CARDINAL_DIRECTIONS
+        label_font = cardinal_font if is_cardinal else intercardinal_font
+        fm = fm_cardinal if is_cardinal else fm_intercardinal
+        marker_half_len_px = 5.5 if is_cardinal else 4.0
+        marker_pen = cardinal_tick_pen if is_cardinal else intercardinal_tick_pen
+
         marker_nx, marker_ny = altaz_to_normalized_xy(
             marker_alt,
             az,
@@ -627,13 +658,13 @@ def draw_direction_labels(
             edge_fov_deg=edge_fov_deg,
         )
         pos = QPointF(*normalized_to_screen_xy(marker_nx, marker_ny, geometry))
-        label_nx, label_ny = altaz_to_normalized_xy(
+        below_nx, below_ny = altaz_to_normalized_xy(
             label_alt,
             az,
             view_center,
             edge_fov_deg=edge_fov_deg,
         )
-        label_pos = QPointF(*normalized_to_screen_xy(label_nx, label_ny, geometry))
+        below_pos = QPointF(*normalized_to_screen_xy(below_nx, below_ny, geometry))
 
         az_prev = (az - tangent_probe_deg + 360.0) % 360.0
         az_next = (az + tangent_probe_deg) % 360.0
@@ -671,6 +702,13 @@ def draw_direction_labels(
             tx, ty, t_norm = 1.0, 0.0, 1.0
         ux, uy = tx / t_norm, ty / t_norm
         nxp, nyp = -uy, ux
+
+        # Orient normal vector toward the below-horizon side of the tick.
+        bx = below_pos.x() - pos.x()
+        by = below_pos.y() - pos.y()
+        if (bx * nxp + by * nyp) < 0.0:
+            nxp, nyp = -nxp, -nyp
+
         painter.save()
         painter.setPen(marker_pen)
         painter.drawLine(
@@ -678,46 +716,54 @@ def draw_direction_labels(
             QPointF(pos.x() + nxp * marker_half_len_px, pos.y() + nyp * marker_half_len_px),
         )
         painter.restore()
+
+        # Position label centered on the tick and cleanly offset below the tick tip.
         bounds = fm.tightBoundingRect(label)
-        label_rect = QRectF(
-            label_pos.x() + bounds.x(),
-            label_pos.y() + bounds.y(),
-            bounds.width(),
-            bounds.height(),
+        half_w = float(bounds.width()) * 0.5
+        half_h = float(bounds.height()) * 0.5
+        # Half-extent of the label bounding box along the normal direction.
+        normal_extent = abs(nxp) * half_w + abs(nyp) * half_h
+        center_offset = marker_half_len_px + label_gap_px + normal_extent
+        target_cx = pos.x() + nxp * center_offset
+        target_cy = pos.y() + nyp * center_offset
+        label_pos = QPointF(
+            target_cx - (float(bounds.x()) + half_w),
+            target_cy - (float(bounds.y()) + half_h),
         )
-        nearest_x = min(max(pos.x(), label_rect.left()), label_rect.right())
-        nearest_y = min(max(pos.y(), label_rect.top()), label_rect.bottom())
-        dx0 = pos.x() - nearest_x
-        dy0 = pos.y() - nearest_y
-        overlap = (dx0 * dx0 + dy0 * dy0) <= (marker_hit_radius_px**2)
-        if overlap:
-            ox = pos.x() - geometry.center[0]
-            oy = pos.y() - geometry.center[1]
-            norm = math.hypot(ox, oy)
-            if norm > 1e-6:
-                label_pos = QPointF(
-                    label_pos.x() + (ox / norm) * label_outward_offset_px,
-                    label_pos.y() + (oy / norm) * label_outward_offset_px,
-                )
 
         if mouse_x is not None and mouse_y is not None:
-            dx = label_pos.x() - mouse_x
-            dy = label_pos.y() - mouse_y
+            dx = target_cx - mouse_x
+            dy = target_cy - mouse_y
             if (dx * dx + dy * dy) <= (hide_near_mouse_px * hide_near_mouse_px):
                 continue
 
         label_pos = _clamp_baseline_pos_to_viewport(
             label,
-            direction_label_font,
+            label_font,
             label_pos,
             QRectF(painter.viewport()),
         )
 
+        text_color = QColor(*label_rgb)
+        text_color.setAlpha(
+            _DIRECTION_CARDINAL_ALPHA if is_cardinal else _DIRECTION_INTERCARDINAL_ALPHA
+        )
+        label_halo = QColor(halo_color)
+        if not is_cardinal:
+            label_halo.setAlpha(int(round(halo_color.alpha() * 0.8)))
+        label_style = ResolvedTextStyle(
+            font=label_font,
+            text_color=text_color,
+            outline_color=label_halo,
+            outline_width=_DIRECTION_LABEL_HALO_WIDTH,
+        )
+
+        painter.setFont(label_font)
         draw_outlined_text(
             painter,
             label,
             label_pos,
-            direction_label_font,
+            label_font,
             style=label_style,
         )
 

@@ -8,10 +8,11 @@ from zstarview.gui import window_actions as window_actions_module
 from zstarview.gui import window_widgets as window_widgets_module
 from zstarview.paths import THEME_STYLES_BY_PRESET
 from zstarview.render import background as render_background
+from zstarview.render import guides as render_guides
 from zstarview.render import overlay_info as render_overlay_info
 from zstarview.render import text as render_text
 from zstarview.render import time_of_day_marker as render_time_of_day_marker
-from zstarview.types import ScreenGeometry
+from zstarview.types import ScreenGeometry, ViewerData
 
 _app = QApplication.instance() or QApplication([])
 
@@ -205,3 +206,44 @@ def test_checkable_layer_icon_encodes_layer_color_and_checked_state() -> None:
     assert on_fill_pixels > off_fill_pixels
     assert "QMenu" in window_actions_module._dark_menu_stylesheet()
     assert "QMenuBar" in window_actions_module._dark_menu_bar_stylesheet()
+
+
+def test_direction_labels_distinguish_cardinal_and_intercardinal_styles(monkeypatch) -> None:
+    captured: dict[str, tuple[float, int, float]] = {}
+
+    def _capture(_painter, label, pos, _font, style=None, **_kwargs) -> None:
+        assert style is not None
+        captured[label] = (
+            style.font.pointSizeF(),
+            style.text_color.alpha(),
+            float(pos.y()),
+        )
+
+    monkeypatch.setattr(render_guides, "draw_outlined_text", _capture)
+
+    img = QImage(400, 400, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    painter = QPainter(img)
+    try:
+        render_guides.draw_direction_labels(
+            painter,
+            ScreenGeometry(center=(200, 200), radius=160),
+            ViewerData(
+                location=(35.0, 139.0),
+                timezone_name="Asia/Tokyo",
+                city_name="Tokyo",
+                view_center=(5.0, 180.0),
+                edge_fov_deg=90.0,
+                content_fov_deg=115.0,
+            ),
+            QFont("Sans Serif", 11),
+            theme=THEME_STYLES_BY_PRESET["night"],
+        )
+    finally:
+        painter.end()
+
+    assert "S" in captured and "SW" in captured
+    cardinal_pt, cardinal_alpha, _ = captured["S"]
+    inter_pt, inter_alpha, _ = captured["SW"]
+    assert cardinal_pt > inter_pt
+    assert cardinal_alpha > inter_alpha

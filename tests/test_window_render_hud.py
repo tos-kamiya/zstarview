@@ -1072,8 +1072,8 @@ def test_draw_direction_labels_uses_horizon_line_color(monkeypatch) -> None:
         seen_colors.append(
             (style.text_color.red(), style.text_color.green(), style.text_color.blue())
         )
-        assert style.outline_width == 0.0
-        assert style.outline_color.alpha() == 0
+        assert style.outline_width > 0.0
+        assert style.outline_color.alpha() > 0
 
     monkeypatch.setattr(render_guides_module, "draw_outlined_text", _capture)
     monkeypatch.setattr(
