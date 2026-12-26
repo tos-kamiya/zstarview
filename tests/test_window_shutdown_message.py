@@ -31,7 +31,7 @@ def test_shutdown_message_overlay_uses_centered_text() -> None:
     assert overlay.alignment() & Qt.AlignmentFlag.AlignCenter
     assert overlay.wordWrap() is True
     style_sheet = overlay.styleSheet()
-    assert "border: 3px solid" in style_sheet
+    assert "border: 1px solid" in style_sheet
     assert "border-left: none" not in style_sheet
     assert "border-right: none" not in style_sheet
 

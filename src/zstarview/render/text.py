@@ -736,7 +736,9 @@ def _draw_status_line_text(
     )
 
     painter.save()
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    is_real_painter = isinstance(painter, QPainter)
+    if is_real_painter:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setFont(status_line_font)
     fm = painter.fontMetrics()
     margin = fm.lineSpacing()
@@ -745,7 +747,7 @@ def _draw_status_line_text(
     lines = status_line_text_lines(message)
 
     # Soft bottom wash behind status lines to preserve legibility without a box.
-    if isinstance(painter, QPainter) and lines:
+    if is_real_painter and lines:
         wash_height = float(len(lines) * margin + margin * 1.4)
         wash_top = max(float(viewport_rect.top()), float(viewport_rect.bottom()) - wash_height)
         wash_rect = QRectF(
@@ -763,15 +765,9 @@ def _draw_status_line_text(
         painter.setBrush(grad)
         painter.drawRect(wash_rect)
 
-    icon_size = max(7.5, min(11.0, float(fm.ascent()) * 0.92))
-    icon_gap = 4.0
-    sep_pad = 6.5
-    dot_color = QColor(text_color)
-    dot_color.setAlpha(int(round(text_color.alpha() * 0.34)))
-
     for index, line in enumerate(reversed(lines)):
         row_baseline_y = float(baseline_y - index * margin)
-        parsed = _parse_status_line_segments(line)
+        parsed = _parse_status_line_segments(line) if is_real_painter else None
         if parsed is None:
             draw_outlined_text(
                 painter,
@@ -782,9 +778,16 @@ def _draw_status_line_text(
             )
             continue
 
+        ascent = float(fm.ascent())
+        icon_size = max(7.5, min(11.0, ascent * 0.92))
+        icon_gap = 4.0
+        sep_pad = 6.5
+        dot_color = QColor(text_color)
+        dot_color.setAlpha(int(round(text_color.alpha() * 0.34)))
+
         cursor_x = x_start
-        icon_top = row_baseline_y - float(fm.ascent()) + (float(fm.ascent()) - icon_size) * 0.55
-        dot_center_y = row_baseline_y - float(fm.ascent()) * 0.36
+        icon_top = row_baseline_y - ascent + (ascent - icon_size) * 0.55
+        dot_center_y = row_baseline_y - ascent * 0.36
         for seg_idx, segment in enumerate(parsed):
             if seg_idx > 0:
                 cursor_x += sep_pad
