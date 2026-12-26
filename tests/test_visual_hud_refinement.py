@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QRect, QRectF
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
+from PySide6.QtWidgets import QApplication
 
+from zstarview.gui import window_widgets as window_widgets_module
 from zstarview.paths import THEME_STYLES_BY_PRESET
+from zstarview.render import background as render_background
 from zstarview.render import overlay_info as render_overlay_info
 from zstarview.render import text as render_text
+from zstarview.render import time_of_day_marker as render_time_of_day_marker
+from zstarview.types import ScreenGeometry
+
+_app = QApplication.instance() or QApplication([])
 
 
 def test_parse_status_line_segments_maps_icons_and_states() -> None:
@@ -85,3 +92,65 @@ def test_static_hud_line_style_creates_title_and_metadata_hierarchy() -> None:
     assert title_style.font.weight() > meta_style.font.weight()
     assert title_style.font.pointSizeF() > meta_style.font.pointSizeF()
     assert title_style.text_color.alpha() > meta_style.text_color.alpha()
+
+
+def test_time_of_day_marker_draws_curved_corner_sector_in_both_corners() -> None:
+    for bottom_left in (False, True):
+        img = QImage(120, 120, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(QColor(0, 0, 0, 255))
+        painter = QPainter(img)
+        try:
+            render_time_of_day_marker.draw_time_of_day_marker(
+                painter,
+                QRect(0, 0, 120, 120),
+                bottom_left=bottom_left,
+                tint_rgba=(180, 120, 80, 255),
+            )
+        finally:
+            painter.end()
+
+        sample_y = 108 if bottom_left else 12
+        opp_y = 12 if bottom_left else 108
+        assert img.pixelColor(12, sample_y).red() > 80
+        assert img.pixelColor(12, opp_y).red() == 0
+        # Outside the quarter-circle arc (distance ~32px > radius 28px) stays dark.
+        far_y = 115 - 23 if bottom_left else 4 + 23
+        assert img.pixelColor(4 + 23, far_y).red() == 0
+
+
+def test_radial_background_draws_subtle_disc_bezel() -> None:
+    geom = ScreenGeometry(center=(80, 80), radius=60)
+    img = QImage(160, 160, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    painter = QPainter(img)
+    try:
+        render_background.draw_radial_background(
+            painter,
+            QRectF(0.0, 0.0, 160.0, 160.0),
+            geom,
+            theme=THEME_STYLES_BY_PRESET["night"],
+            edge_fov_deg=90.0,
+            content_fov_deg=105.0,
+            altaz_rings_mode="off",
+        )
+    finally:
+        painter.end()
+
+    # disc_radius = 60 * (105 / 90) = 70.0 -> rim sits at x = 80 + 70 = 150.
+    rim_blue = max(img.pixelColor(x, 80).blue() for x in (149, 150, 151))
+    assert rim_blue > 15
+    assert img.pixelColor(80, 80).blue() == 0
+
+
+def test_resize_grip_draws_dual_parallel_diagonals() -> None:
+    img = QImage(30, 30, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(0)
+    painter = QPainter(img)
+    try:
+        window_widgets_module._draw_resize_grip_marker(painter, QRect(0, 0, 30, 30))
+    finally:
+        painter.end()
+
+    # Outer diagonal (x + y = 30) and inner parallel diagonal (x + y = 36).
+    assert img.pixelColor(16, 14).alpha() > 0
+    assert img.pixelColor(18, 18).alpha() > 0

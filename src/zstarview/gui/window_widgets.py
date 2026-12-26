@@ -21,20 +21,35 @@ from ..paths import GUI_BUTTON_SIZE
 from .window_render import SkyWindowRenderMixin
 
 
-def _draw_resize_grip_marker(painter: QPainter, rect: QRect) -> None:
+def _draw_resize_grip_marker(
+    painter: QPainter,
+    rect: QRect,
+    *,
+    hovered: bool = False,
+) -> None:
     if rect.width() <= 2 or rect.height() <= 2:
         return
-    color = QColor(220, 220, 220, 225)
-    pen = QPen(color, 2.0)
+    alpha = 225 if hovered else 135
+    color = QColor(206, 216, 230, alpha)
+    pen = QPen(color, 1.35)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setPen(pen)
     right = float(rect.right()) - 6.0
     bottom = float(rect.bottom()) - 6.0
+    # Primary diagonal hairline + shorter inner parallel accent.
     painter.drawLine(
-        QPointF(right - 16.0, bottom),
-        QPointF(right, bottom - 16.0),
+        QPointF(right - 14.0, bottom - 2.0),
+        QPointF(right - 2.0, bottom - 14.0),
+    )
+    inner_color = QColor(206, 216, 230, int(round(alpha * 0.82)))
+    inner_pen = QPen(inner_color, 1.2)
+    inner_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(inner_pen)
+    painter.drawLine(
+        QPointF(right - 8.5, bottom - 1.5),
+        QPointF(right - 1.5, bottom - 8.5),
     )
     painter.restore()
 
@@ -178,14 +193,26 @@ class ResizeGripWidget(QWidget):
         super().__init__(parent)
         self._owner = owner
         self._drag_active = False
+        self._hovered = False
         self._drag_start_global_pos: QPoint | None = None
         self._drag_start_size: tuple[int, int] | None = None
         self.setFixedSize(GUI_BUTTON_SIZE, GUI_BUTTON_SIZE)
         self.setCursor(Qt.CursorShape.SizeFDiagCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.setAutoFillBackground(False)
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
 
     def _start_system_resize(self) -> bool:
         window_handle = self.windowHandle()
@@ -230,7 +257,11 @@ class ResizeGripWidget(QWidget):
         super().paintEvent(_event)
         painter = QPainter(self)
         try:
-            _draw_resize_grip_marker(painter, self.rect())
+            _draw_resize_grip_marker(
+                painter,
+                self.rect(),
+                hovered=self._hovered or self._drag_active,
+            )
         finally:
             painter.end()
 
@@ -308,35 +339,57 @@ class MenuButtonWidget(QWidget):
             chrome = self._chrome
             if self._pressed:
                 background_rgba = chrome.menu_pressed_bg_rgba
+                rim_alpha = 112
+                icon_alpha_scale = 1.0
             elif self._hovered:
                 background_rgba = chrome.menu_hover_bg_rgba
+                rim_alpha = 82
+                icon_alpha_scale = 1.0
             else:
                 background_rgba = chrome.menu_fill_rgba
+                rim_alpha = 40
+                icon_alpha_scale = 0.78
             background = QColor(
                 background_rgba[0],
                 background_rgba[1],
                 background_rgba[2],
                 background_rgba[3],
             )
+            button_rect = self.rect().adjusted(0, 0, -1, -1)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(background)
-            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 5.0, 5.0)
+            painter.drawRoundedRect(button_rect, 6.0, 6.0)
 
-            color = QColor(
-                chrome.menu_button_text_rgb[0],
-                chrome.menu_button_text_rgb[1],
-                chrome.menu_button_text_rgb[2],
+            rim_pen = QPen(QColor(200, 214, 234, rim_alpha), 1.0)
+            rim_pen.setCosmetic(True)
+            painter.setPen(rim_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(
+                button_rect.toRectF().adjusted(0.5, 0.5, -0.5, -0.5),
+                5.5,
+                5.5,
             )
+
+            base_rgb = (
+                chrome.menu_pressed_text_rgb
+                if self._pressed
+                else chrome.menu_hover_text_rgb
+                if self._hovered
+                else chrome.menu_button_text_rgb
+            )
+            color = QColor(base_rgb[0], base_rgb[1], base_rgb[2])
             if not self.isEnabled():
-                color.setAlpha(128)
-            pen = QPen(color, 2.0)
+                color.setAlpha(110)
+            else:
+                color.setAlpha(int(round(235 * icon_alpha_scale)))
+            pen = QPen(color, 1.5)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             width = float(self.width())
             center_x = width / 2.0
-            line_half = max(4.0, min(8.0, width / 4.0))
+            line_half = max(4.0, min(7.0, width / 4.2))
             center_y = float(self.height()) / 2.0
-            offsets = (-5.0, 0.0, 5.0)
+            offsets = (-4.5, 0.0, 4.5)
             for offset in offsets:
                 y = center_y + offset
                 painter.drawLine(

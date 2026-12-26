@@ -28,6 +28,8 @@ ALT_RING_DIMALT_BRIGHTNESS_THRESHOLD = 64.0
 ALT_RING_DIMALT_DARKEN_FACTOR = 0.87
 ALT_RING_DIMALT_LIGHTEN_MIX = 0.05
 BACKGROUND_OUTSIDE_DISC_OPACITY = 0.8
+SKY_DISC_BEZEL_RGBA = (192, 208, 230, 58)
+SKY_DISC_BEZEL_WIDTH = 1.0
 
 
 def dimalt_ring_brightness_score_from_rgba(
@@ -134,15 +136,13 @@ def draw_radial_background(
     outside_color = QColor(0, 0, 0, outside_alpha)
     disc_color = QColor(0, 0, 0, 255)
     painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(outside_color)
     painter.drawRect(rect)
     painter.setBrush(disc_color)
-    painter.drawEllipse(
-        QPointF(float(geometry.center[0]), float(geometry.center[1])),
-        disc_radius,
-        disc_radius,
-    )
+    disc_center = QPointF(float(geometry.center[0]), float(geometry.center[1]))
+    painter.drawEllipse(disc_center, disc_radius, disc_radius)
     if altaz_rings_mode == "dimalt":
         draw_altitude_ring_overlay(
             painter,
@@ -152,6 +152,11 @@ def draw_radial_background(
             content_fov_deg=content_fov_deg,
             ring_color=dimalt_ring_pen_color_from_color(disc_color),
         )
+    bezel_pen = QPen(QColor(*SKY_DISC_BEZEL_RGBA), SKY_DISC_BEZEL_WIDTH)
+    bezel_pen.setCosmetic(True)
+    painter.setPen(bezel_pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(disc_center, disc_radius + 0.4, disc_radius + 0.4)
     painter.restore()
 
 
@@ -270,15 +275,25 @@ def draw_window_border(
     menu_top_edge = top
 
     painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     if draw_menu_button:
+        button_rect = QRectF(menu_left_edge, menu_top_edge, menu_size, menu_size)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(chrome_fill_color)
-        painter.drawRect(QRectF(menu_left_edge, menu_top_edge, menu_size, menu_size))
-        menu_icon_pen = QPen(chrome_line_color, 2.0)
+        painter.drawRoundedRect(button_rect, 6.0, 6.0)
+        rim_pen = QPen(QColor(200, 214, 234, 40), 1.0)
+        rim_pen.setCosmetic(True)
+        painter.setPen(rim_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(button_rect.adjusted(0.5, 0.5, -0.5, -0.5), 5.5, 5.5)
+
+        quiet_icon_color = QColor(chrome_line_color)
+        quiet_icon_color.setAlpha(int(round(quiet_icon_color.alpha() * 0.80)))
+        menu_icon_pen = QPen(quiet_icon_color, 1.5)
         menu_icon_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(menu_icon_pen)
-        menu_left = menu_left_edge + 9.0
-        menu_right = menu_left_edge + menu_size - 9.0
+        menu_left = menu_left_edge + 8.5
+        menu_right = menu_left_edge + menu_size - 8.5
         for y in (menu_top_edge + 9.0, menu_top_edge + 14.0, menu_top_edge + 19.0):
             painter.drawLine(QPointF(menu_left, y), QPointF(menu_right, y))
     painter.restore()
