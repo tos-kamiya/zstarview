@@ -109,11 +109,12 @@ class ShutdownMessageOverlay(QLabel):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setStyleSheet(
             "QLabel {"
-            " background-color: rgba(0, 0, 0, 150);"
-            " color: rgba(255, 255, 255, 225);"
-            " border: 3px solid rgba(255, 255, 255, 55);"
-            " padding: 10px 18px;"
-            " font-size: 16px;"
+            " background-color: rgba(12, 16, 24, 214);"
+            " color: rgba(238, 244, 252, 238);"
+            " border: 1px solid rgba(196, 212, 234, 78);"
+            " border-radius: 10px;"
+            " padding: 12px 22px;"
+            " font-size: 14px;"
             "}"
         )
 
@@ -157,8 +158,9 @@ class StartupLogOverlay(QTextEdit):
             "QTextEdit {"
             f" background-color: rgba({bg_red}, {bg_green}, {bg_blue}, {bg_alpha});"
             f" color: rgba({red}, {green}, {blue}, 230);"
-            f" border: 2px solid rgba({border_rgb[0]}, {border_rgb[1]}, {border_rgb[2]}, 60);"
-            " padding: 10px 12px;"
+            f" border: 1px solid rgba({border_rgb[0]}, {border_rgb[1]}, {border_rgb[2]}, 54);"
+            " border-radius: 8px;"
+            " padding: 10px 14px;"
             " font-family: monospace;"
             " font-size: 10px;"
             "}"

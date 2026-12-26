@@ -836,23 +836,58 @@ def _draw_mode_status_line_text(
     theme: ThemeStyle,
     below_message: str | None = None,
 ) -> None:
-    """Draw the transient display-mode indicator above the status lines."""
+    """Draw the transient display-mode indicator pill above the status lines."""
     if not message:
         return
-    text_color, _ = get_text_style(theme, status_line=True)
+    accent_color, _ = get_text_style(theme, status_line=True)
+    pill_font = QFont(status_line_font)
+    pill_font.setWeight(QFont.Weight.Medium)
     painter.save()
-    painter.setFont(status_line_font)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setFont(pill_font)
     fm = painter.fontMetrics()
     margin = fm.lineSpacing()
     lines = status_line_text_lines(message)
     below_line_count = len(status_line_text_lines(below_message)) if below_message else 0
     baseline_y = viewport_rect.bottom() - margin // 4 - (below_line_count + 1) * margin
-    x = margin
+    x = float(margin)
+
+    pad_x = 8.5
+    pad_y = 2.5
+    dot_radius = 2.1
+    dot_gap = 5.5
+    pill_bg = QColor(12, 16, 24, 214)
+    pill_rim = QColor(196, 212, 234, 88)
+    pill_text = QColor(238, 244, 252, 244)
+    dot_color = blend_color_toward_white(accent_color, amount=0.25)
+    dot_color.setAlpha(235)
+
     for index, line in enumerate(reversed(lines)):
-        line_baseline_y = baseline_y - index * margin
-        width = fm.horizontalAdvance(line) + margin
-        rect = QRectF(x - margin / 2, line_baseline_y - fm.ascent(), width, fm.height())
-        painter.fillRect(rect, text_color)
-        painter.setPen(QColor(0, 0, 0))
-        painter.drawText(QPointF(x, line_baseline_y), line)
+        line_baseline_y = float(baseline_y - index * margin)
+        text_width = float(fm.horizontalAdvance(line))
+        pill_height = float(fm.ascent() + fm.descent()) + pad_y * 2.0
+        pill_width = pad_x * 2.0 + dot_radius * 2.0 + dot_gap + text_width
+        pill_top = line_baseline_y - float(fm.ascent()) - pad_y
+        pill_rect = QRectF(x, pill_top, pill_width, pill_height)
+        radius = pill_height * 0.5
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(pill_bg)
+        painter.drawRoundedRect(pill_rect, radius, radius)
+
+        rim_pen = QPen(pill_rim, 1.0)
+        rim_pen.setCosmetic(True)
+        painter.setPen(rim_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(pill_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5)
+
+        dot_cx = x + pad_x + dot_radius
+        dot_cy = pill_rect.center().y()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(dot_color)
+        painter.drawEllipse(QPointF(dot_cx, dot_cy), dot_radius, dot_radius)
+
+        text_x = dot_cx + dot_radius + dot_gap
+        painter.setPen(pill_text)
+        painter.drawText(QPointF(text_x, line_baseline_y), line)
     painter.restore()

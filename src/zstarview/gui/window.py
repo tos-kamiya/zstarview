@@ -167,6 +167,7 @@ from .water_overlay_state import WaterOverlayState
 from .window_actions import (
     OPEN_METEO_TERMS_URL,
     SkyWindowActionsMixin,
+    _apply_dark_menu_style,
 )
 from .window_display_settings import (
     DISPLAY_SETTING_NAMES,
@@ -2614,6 +2615,7 @@ class StandardSkyWindow(SkyWindowCoreMixin, QMainWindow):
         self.setCentralWidget(self._client_widget)
         self.setFocusProxy(self._client_widget)
         menu_bar = self.menuBar()
+        _apply_dark_menu_style(menu_bar)
         menu_bar.addMenu(self.file_menu)
         menu_bar.addMenu(self.search_menu)
         menu_bar.addMenu(self.display_menu)

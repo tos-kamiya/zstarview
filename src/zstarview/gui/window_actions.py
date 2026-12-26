@@ -4,14 +4,27 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPen,
+    QPixmap,
+    QPolygonF,
+)
+from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QWidget
 
 from ..__about__ import __version__
+from ..night_lights_constants import NIGHT_LIGHTS_GLOW_RGB
 from ..overlay_time import overlay_availability_for_delta
 from ..paths import (
     CLOUD_UPDATE_INTERVAL,
+    DEFAULT_GUIDE_STYLE,
+    DEFAULT_OVERLAY_STYLES,
     OBSERVER_MAX_ALT_DEG,
     OBSERVER_MIN_ALT_DEG,
 )
@@ -24,6 +37,180 @@ from .license_dialog import LicenseDialog
 from .window_shared_state import SkyWindowSharedState
 
 OPEN_METEO_TERMS_URL = "https://open-meteo.com/en/terms"
+
+_MENU_SKY_COLOR_LEGEND_RGB = (92, 148, 214)
+_MENU_CLOUD_LEGEND_RGB = (212, 220, 232)
+_MENU_METEOR_LEGEND_RGB = (232, 238, 248)
+_MENU_ROAD_LIGHTS_LEGEND_RGB = (255, 206, 128)
+
+
+def _dark_menu_stylesheet() -> str:
+    """Return the dark instrument stylesheet shared by popup and sub-menus."""
+    return (
+        "QMenu {"
+        " background-color: rgb(15, 19, 27);"
+        " color: rgb(220, 228, 240);"
+        " border: 1px solid rgba(186, 204, 228, 72);"
+        " padding: 4px 3px;"
+        "}"
+        "QMenu::item {"
+        " background-color: transparent;"
+        " padding: 3px 22px 3px 8px;"
+        " margin: 0px 3px;"
+        " border-radius: 4px;"
+        "}"
+        "QMenu::item:selected {"
+        " background-color: rgba(176, 204, 238, 42);"
+        " color: rgb(246, 250, 255);"
+        "}"
+        "QMenu::item:disabled {"
+        " color: rgba(164, 176, 194, 118);"
+        "}"
+        "QMenu::separator {"
+        " height: 1px;"
+        " background: rgba(186, 204, 228, 36);"
+        " margin: 3px 10px;"
+        "}"
+        "QMenu::icon {"
+        " padding-left: 4px;"
+        "}"
+        "QMenu::right-arrow {"
+        " width: 8px;"
+        " height: 8px;"
+        " margin-right: 6px;"
+        "}"
+    )
+
+
+def _render_checkable_layer_pixmap(
+    *,
+    checked: bool,
+    disabled: bool,
+    legend_rgb: tuple[int, int, int] | None,
+) -> QPixmap:
+    """Render a crisp 16x16 HiDPI check-badge tinted by optional layer color."""
+    dpr = 2.0
+    logical_size = 16
+    pixmap = QPixmap(int(logical_size * dpr), int(logical_size * dpr))
+    pixmap.setDevicePixelRatio(dpr)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        box_rect = QRectF(2.0, 2.0, 12.0, 12.0)
+        alpha_scale = 0.38 if disabled else 1.0
+        rgb = legend_rgb if legend_rgb is not None else (176, 198, 226)
+        luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+        if checked:
+            if legend_rgb is not None:
+                fill = QColor(rgb[0], rgb[1], rgb[2], int(round(218 * alpha_scale)))
+                border = QColor(rgb[0], rgb[1], rgb[2], int(round(248 * alpha_scale)))
+                check_rgb = (12, 16, 24) if luma >= 148.0 else (244, 248, 255)
+            else:
+                fill = QColor(172, 198, 230, int(round(72 * alpha_scale)))
+                border = QColor(208, 224, 246, int(round(196 * alpha_scale)))
+                check_rgb = (238, 245, 255)
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.1))
+            painter.drawRoundedRect(box_rect, 3.0, 3.0)
+
+            check_pen = QPen(QColor(*check_rgb, int(round(245 * alpha_scale))), 1.7)
+            check_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            check_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(check_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPolyline(
+                QPolygonF(
+                    [
+                        QPointF(4.9, 8.2),
+                        QPointF(7.1, 10.5),
+                        QPointF(11.3, 5.6),
+                    ]
+                )
+            )
+        else:
+            fill = QColor(18, 24, 34, int(round(145 * alpha_scale)))
+            border_alpha = int(round((175 if legend_rgb is not None else 108) * alpha_scale))
+            border = QColor(rgb[0], rgb[1], rgb[2], border_alpha)
+            painter.setBrush(fill)
+            painter.setPen(QPen(border, 1.25 if legend_rgb is not None else 1.1))
+            painter.drawRoundedRect(box_rect, 3.0, 3.0)
+    finally:
+        painter.end()
+    return pixmap
+
+
+def _attach_layer_menu_icon(
+    action: object,
+    legend_rgb: tuple[int, int, int] | None = None,
+) -> None:
+    """Attach a stateful checkable layer icon to a real QAction."""
+    if not isinstance(action, QAction):
+        return
+    icon = _build_checkable_layer_icon(legend_rgb)
+    if icon is not None:
+        action.setIcon(icon)
+        action.setIconVisibleInMenu(True)
+
+
+def _build_checkable_layer_icon(
+    legend_rgb: tuple[int, int, int] | None = None,
+) -> QIcon | None:
+    """Create a stateful QIcon for checkable Layers menu items."""
+    if QApplication.instance() is None:
+        return None
+    icon = QIcon()
+    icon.addPixmap(
+        _render_checkable_layer_pixmap(checked=True, disabled=False, legend_rgb=legend_rgb),
+        QIcon.Mode.Normal,
+        QIcon.State.On,
+    )
+    icon.addPixmap(
+        _render_checkable_layer_pixmap(checked=False, disabled=False, legend_rgb=legend_rgb),
+        QIcon.Mode.Normal,
+        QIcon.State.Off,
+    )
+    icon.addPixmap(
+        _render_checkable_layer_pixmap(checked=True, disabled=True, legend_rgb=legend_rgb),
+        QIcon.Mode.Disabled,
+        QIcon.State.On,
+    )
+    icon.addPixmap(
+        _render_checkable_layer_pixmap(checked=False, disabled=True, legend_rgb=legend_rgb),
+        QIcon.Mode.Disabled,
+        QIcon.State.Off,
+    )
+    return icon
+
+
+def _dark_menu_bar_stylesheet() -> str:
+    """Return the dark instrument stylesheet for the standard window menu bar."""
+    return (
+        "QMenuBar {"
+        " background-color: rgb(12, 16, 23);"
+        " color: rgb(214, 224, 238);"
+        " border-bottom: 1px solid rgba(186, 204, 228, 44);"
+        " padding: 2px 4px;"
+        "}"
+        "QMenuBar::item {"
+        " background-color: transparent;"
+        " padding: 4px 10px;"
+        " border-radius: 4px;"
+        "}"
+        "QMenuBar::item:selected {"
+        " background-color: rgba(176, 204, 238, 42);"
+        " color: rgb(246, 250, 255);"
+        "}"
+    )
+
+
+def _apply_dark_menu_style(menu: object) -> None:
+    """Apply the dark instrument stylesheet to real Qt QMenu / QMenuBar instances."""
+    if isinstance(menu, QMenu):
+        menu.setStyleSheet(_dark_menu_stylesheet())
+    elif isinstance(menu, QMenuBar):
+        menu.setStyleSheet(_dark_menu_bar_stylesheet())
 
 
 def open_open_meteo_terms() -> None:
@@ -50,6 +237,15 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
         self.observer_view_menu = menu_class("View Direction", self)
         self.display_menu = menu_class("Layers", self)
         self.help_menu = menu_class("Help", self)
+        for menu_widget in (
+            self.menu,
+            self.file_menu,
+            self.search_menu,
+            self.observer_view_menu,
+            self.display_menu,
+            self.help_menu,
+        ):
+            _apply_dark_menu_style(menu_widget)
         if not self._frameless_window:
             self.menu.addMenu(self.file_menu)
         self.menu.addMenu(self.search_menu)
@@ -119,6 +315,10 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             triggered=self._clear_search_results,
         )
 
+        theme = getattr(self, "theme", None)
+        overlays = getattr(theme, "overlays", DEFAULT_OVERLAY_STYLES)
+        guide_style = getattr(theme, "guide_style", DEFAULT_GUIDE_STYLE)
+
         self.display_menu.addSeparator()
         vmag_limit_action = self._add_menu_action(
             self.display_menu,
@@ -132,6 +332,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_M),
             triggered=self.toggle_moon_option,
         )
+        _attach_layer_menu_icon(self._action_moon_option)
         self._action_toggle_dso = self._add_checkable_menu_action(
             self.display_menu,
             "DSO",
@@ -140,6 +341,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_D),
             triggered=self.toggle_dso,
         )
+        _attach_layer_menu_icon(self._action_toggle_dso, overlays.dso.rgb)
         self._action_toggle_asterisms = self._add_checkable_menu_action(
             self.display_menu,
             "Asterisms",
@@ -148,6 +350,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_P),
             triggered=self.toggle_asterisms,
         )
+        _attach_layer_menu_icon(self._action_toggle_asterisms, overlays.asterism.rgb)
         if hasattr(self, "_akari_ir_bands_toggle_supported"):
             self._action_toggle_akari_ir_bands = self._add_checkable_menu_action(
                 self.display_menu,
@@ -157,6 +360,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
                 shortcut=QKeySequence(Qt.Key.Key_K),
                 triggered=getattr(self, "toggle_akari_ir_bands", lambda: None),
             )
+            _attach_layer_menu_icon(self._action_toggle_akari_ir_bands)
         else:
             self._action_toggle_akari_ir_bands = None
         self._action_toggle_twinkle = self._add_checkable_menu_action(
@@ -166,6 +370,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=int(getattr(self, "twinkle_count", 0)) > 0,
             triggered=self.toggle_twinkle,
         )
+        _attach_layer_menu_icon(self._action_toggle_twinkle)
         self._action_toggle_guidelines = self._add_checkable_menu_action(
             self.display_menu,
             "Sky Guides",
@@ -173,6 +378,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_G),
             triggered=self.toggle_guidelines,
         )
+        _attach_layer_menu_icon(self._action_toggle_guidelines, guide_style.horizon_rgb)
         self.display_menu.addSeparator()
         self._action_toggle_sky_disc = self._add_checkable_menu_action(
             self.display_menu,
@@ -181,6 +387,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_S),
             triggered=self.toggle_sky_disc,
         )
+        _attach_layer_menu_icon(self._action_toggle_sky_disc, _MENU_SKY_COLOR_LEGEND_RGB)
         self._action_toggle_clouds = self._add_checkable_menu_action(
             self.display_menu,
             "Clouds",
@@ -188,6 +395,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_C),
             triggered=self.toggle_clouds,
         )
+        _attach_layer_menu_icon(self._action_toggle_clouds, _MENU_CLOUD_LEGEND_RGB)
         self._action_toggle_geo_satellite = self._add_checkable_menu_action(
             self.display_menu,
             "Geo-satellite",
@@ -196,6 +404,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=self._geo_satellite_toggle_supported(),
             triggered=self.toggle_geo_satellite,
         )
+        _attach_layer_menu_icon(self._action_toggle_geo_satellite)
         self._action_toggle_precipitation = self._add_checkable_menu_action(
             self.display_menu,
             "Forecast Precipitation",
@@ -203,6 +412,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=bool(getattr(self, "_precipitation_toggle_supported", False)),
             triggered=getattr(self, "toggle_precipitation", lambda: None),
         )
+        _attach_layer_menu_icon(self._action_toggle_precipitation)
         self._action_toggle_tropical_cyclone = self._add_checkable_menu_action(
             self.display_menu,
             "Typhoon / Cyclone",
@@ -210,6 +420,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=self._tropical_cyclone_toggle_supported,
             triggered=self.toggle_tropical_cyclone_overlay,
         )
+        _attach_layer_menu_icon(self._action_toggle_tropical_cyclone)
         self._action_toggle_aircraft = self._add_checkable_menu_action(
             self.display_menu,
             "Aircraft",
@@ -217,6 +428,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_A),
             triggered=self.toggle_aircraft,
         )
+        _attach_layer_menu_icon(self._action_toggle_aircraft, overlays.aircraft.rgb)
         self._action_toggle_satellites = self._add_checkable_menu_action(
             self.display_menu,
             "Satellites",
@@ -224,6 +436,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_I),
             triggered=self.toggle_satellites,
         )
+        _attach_layer_menu_icon(self._action_toggle_satellites, overlays.satellite.rgb)
         self._action_toggle_meteors = self._add_checkable_menu_action(
             self.display_menu,
             "Meteor trails",
@@ -231,6 +444,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=bool(getattr(self, "_meteor_gui_allowed", True)),
             triggered=getattr(self, "toggle_meteors", lambda: None),
         )
+        _attach_layer_menu_icon(self._action_toggle_meteors, _MENU_METEOR_LEGEND_RGB)
         self.display_menu.addSeparator()
         self._action_toggle_terrain_horizon = self._add_checkable_menu_action(
             self.display_menu,
@@ -239,6 +453,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_T),
             triggered=self.toggle_terrain_horizon,
         )
+        _attach_layer_menu_icon(self._action_toggle_terrain_horizon, overlays.terrain_horizon.rgb)
         self._action_toggle_earth_guide = self._add_checkable_menu_action(
             self.display_menu,
             "Earth Guide",
@@ -246,6 +461,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_E),
             triggered=self.toggle_earth_guide,
         )
+        _attach_layer_menu_icon(self._action_toggle_earth_guide, overlays.earth_guide.rgb)
         self._action_toggle_water_overlay = self._add_checkable_menu_action(
             self.display_menu,
             "Water Surface",
@@ -254,6 +470,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_W),
             triggered=self.toggle_water_overlay,
         )
+        _attach_layer_menu_icon(self._action_toggle_water_overlay, overlays.water.rgb)
         self._action_toggle_night_lights = self._add_checkable_menu_action(
             self.display_menu,
             "Night Lights",
@@ -262,6 +479,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_L),
             triggered=self.toggle_night_lights,
         )
+        _attach_layer_menu_icon(self._action_toggle_night_lights, NIGHT_LIGHTS_GLOW_RGB)
         self._action_toggle_road_lights = self._add_checkable_menu_action(
             self.display_menu,
             "Road Lights",
@@ -270,6 +488,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_R),
             triggered=self.toggle_road_lights,
         )
+        _attach_layer_menu_icon(self._action_toggle_road_lights, _MENU_ROAD_LIGHTS_LEGEND_RGB)
         self._action_toggle_urban_outline = self._add_checkable_menu_action(
             self.display_menu,
             "Urban Outline",
@@ -277,6 +496,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             shortcut=QKeySequence(Qt.Key.Key_U),
             triggered=self.toggle_urban_outline,
         )
+        _attach_layer_menu_icon(self._action_toggle_urban_outline, overlays.urban_outline.rgb)
 
         self.display_menu.addSeparator()
         self._action_toggle_observation_info = self._add_checkable_menu_action(
@@ -286,6 +506,7 @@ class SkyWindowActionsMixin(SkyWindowSharedState, _ActionsMixinBase):
             enabled=self.observation_info_mode != "off",
             triggered=self.toggle_observation_info,
         )
+        _attach_layer_menu_icon(self._action_toggle_observation_info)
 
         restore_aspect_ratio_action = self._add_menu_action(
             self.file_menu,

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF
-from PySide6.QtGui import QColor, QFont, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
+from zstarview.gui import window_actions as window_actions_module
 from zstarview.gui import window_widgets as window_widgets_module
 from zstarview.paths import THEME_STYLES_BY_PRESET
 from zstarview.render import background as render_background
@@ -154,3 +155,53 @@ def test_resize_grip_draws_dual_parallel_diagonals() -> None:
     # Outer diagonal (x + y = 30) and inner parallel diagonal (x + y = 36).
     assert img.pixelColor(16, 14).alpha() > 0
     assert img.pixelColor(18, 18).alpha() > 0
+
+
+def test_mode_status_indicator_renders_dark_pill_with_light_text() -> None:
+    img = QImage(320, 120, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(QColor(0, 0, 0, 255))
+    painter = QPainter(img)
+    try:
+        render_text._draw_mode_status_line_text(
+            painter,
+            "Inverted City",
+            QFont("Sans Serif", 8),
+            QRect(0, 0, 320, 120),
+            theme=THEME_STYLES_BY_PRESET["night"],
+            below_message="line1\nline2",
+        )
+    finally:
+        painter.end()
+
+    # Confirm bright pill text/dot pixels were painted above the status lines.
+    bright_pixels = sum(
+        1
+        for x in range(10, 140, 2)
+        for y in range(40, 95, 2)
+        if img.pixelColor(x, y).red() > 180 and img.pixelColor(x, y).blue() > 180
+    )
+    assert bright_pixels > 0
+
+
+def test_checkable_layer_icon_encodes_layer_color_and_checked_state() -> None:
+    icon = window_actions_module._build_checkable_layer_icon((122, 226, 240))
+    assert icon is not None
+    on_img = icon.pixmap(16, 16, QIcon.Mode.Normal, QIcon.State.On).toImage()
+    off_img = icon.pixmap(16, 16, QIcon.Mode.Normal, QIcon.State.Off).toImage()
+
+    # Checked badge is filled with the cyan layer color; unchecked center is dark.
+    on_fill_pixels = sum(
+        1
+        for x in range(on_img.width())
+        for y in range(on_img.height())
+        if on_img.pixelColor(x, y).blue() > 180 and on_img.pixelColor(x, y).alpha() > 180
+    )
+    off_fill_pixels = sum(
+        1
+        for x in range(off_img.width())
+        for y in range(off_img.height())
+        if off_img.pixelColor(x, y).blue() > 180 and off_img.pixelColor(x, y).alpha() > 180
+    )
+    assert on_fill_pixels > off_fill_pixels
+    assert "QMenu" in window_actions_module._dark_menu_stylesheet()
+    assert "QMenuBar" in window_actions_module._dark_menu_bar_stylesheet()
